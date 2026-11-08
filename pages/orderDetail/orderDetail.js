@@ -243,6 +243,17 @@ Page({
     }
   },
 
+  //复制订单号：方便用户找客服时报单号（wx.setClipboardData 成功后系统自动提示「内容已复制」，不再手动 toast）
+  copyOrderSn() {
+    const orderSn = String(this.data.orderInfo.order_sn || '');
+    if (!orderSn) {
+      return;
+    }
+    wx.setClipboardData({
+      data: orderSn
+    })
+  },
+
   /**
    * 生命周期函数--监听页面加载
    */

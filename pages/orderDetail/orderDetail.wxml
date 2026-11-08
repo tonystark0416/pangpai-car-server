@@ -18,7 +18,11 @@
     </view>
   </view>
   <view class="order_sn_info">
-    <view class="order_sn_num">订单号：{{orderInfo.order_sn}}</view>
+    <view class="order_sn_row">
+      <view class="order_sn_num">订单号：{{orderInfo.order_sn}}</view>
+      <!-- 复制订单号：方便用户找客服时报单号 -->
+      <view class="order_sn_copy" hover-class="order_sn_copy_hover" bindtap="copyOrderSn">复制</view>
+    </view>
     <view class="order_book_time">下单时间：{{orderInfo.create_time}}</view>
   </view>
   <view class="order_cost_info">

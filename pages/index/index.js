@@ -13,7 +13,7 @@ const auth = require('../../utils/auth.js');
 Page({
   data: {
     canCity:[
-      '广州市','深圳市','佛山市'
+      '广州市','佛山市'  //v1.16 业务范围收紧：送车上门/收车上门仅支持广州、佛山，其他城市选点直接拦截
     ],
     openid:'',
     pickup_address:"请选择您的取车地址",
@@ -76,12 +76,14 @@ Page({
         console.log('it is auto locate');
         //如果定位城市不在业务范围，提示错误
 
-        if (this.data.canCity.includes(res.result.ad_info.city)==false) { 
+        if (this.data.canCity.includes(res.result.ad_info.city)==false) {
           wx.showToast({
-            title: '暂不支持该市', 
+            title: '仅支持广州市、佛山市',
+            icon: 'none',
+            duration: 2500
           })
           return;
-        }else if (this.data.canCity.includes(res.result.ad_info.city)==true) { 
+        }else if (this.data.canCity.includes(res.result.ad_info.city)==true) {
           //如果定位城市在业务范围，设置初始地址
           app.globalData.pickUpAddress = address
           app.globalData.returnAddress = address
@@ -95,8 +97,11 @@ Page({
       case 'select':
         console.log('it is select locate');
         if (this.data.canCity.includes(res.result.ad_info.city)==false) {
+          //城市不在服务范围：提示且不写入地址（取车/还车入口均拦截）
           wx.showToast({
-            title: '暂不支持该市',
+            title: '仅支持广州市、佛山市',
+            icon: 'none',
+            duration: 2500
           })
           return;
         }

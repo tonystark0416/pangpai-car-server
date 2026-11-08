@@ -4,6 +4,7 @@
 
 const { request } = require('../../utils/request.js');
 const auth = require('../../utils/auth.js');
+const subscribe = require('../../utils/subscribe.js');
 const app = getApp();
 
 //金额展示：整数不带小数，小数保留两位
@@ -282,8 +283,11 @@ Page({
       })
       return;
     }
-    wx.navigateTo({
-      url: '/pages/checkOut/checkOut?carId=' + carId
+    //登录与地址校验通过后先请求订阅（订单状态通知等 3 个模板），无论同意/拒绝都继续跳结算页
+    subscribe.requestOrderSubscribe(function () {
+      wx.navigateTo({
+        url: '/pages/checkOut/checkOut?carId=' + carId
+      })
     })
   },
 
