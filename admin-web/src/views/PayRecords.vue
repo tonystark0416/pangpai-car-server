@@ -384,7 +384,8 @@ async function loadReconcile() {
  * 指定 bill_date 为「重新对账」某天，否则用日期选择器的值
  */
 async function runReconcile(date) {
-  const target = typeof date === 'string' ? date : rcDate.value;
+  // 后端已把 bill_date 格式化为 YYYY-MM-DD；此处 slice 兜底历史缓存等异常值
+  const target = typeof date === 'string' ? date.slice(0, 10) : rcDate.value;
   if (!target) {
     ElMessage.warning('请先选择对账日期');
     return;

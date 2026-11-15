@@ -97,11 +97,23 @@ async function getByDate(billDate) {
 function decorate(row) {
   return {
     ...row,
+    // v1.7.15：bill_date 是 DATE 列，mysql2 返回 Date 对象，JSON 序列化成 UTC ISO 串
+    // （如 "2026-11-02T16:00:00.000Z"，还比本地日期少一天）——统一格式化为 YYYY-MM-DD，
+    // 否则前端「重新对账」把 ISO 串传回会被日期校验拒绝
+    bill_date: fmtDate(row.bill_date),
     status: Number(row.status),
     status_text: STATUS_TEXT[Number(row.status)] || String(row.status),
     diff_detail: safeJson(row.diff_detail, { items: [] }),
     summary: safeJson(row.summary, null),
   };
+}
+
+function fmtDate(v) {
+  if (v instanceof Date) {
+    const y = v.getFullYear(), m = String(v.getMonth() + 1).padStart(2, '0'), d = String(v.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return typeof v === 'string' && v.length >= 10 ? v.slice(0, 10) : String(v ?? '');
 }
 
 function safeJson(v, def) {
