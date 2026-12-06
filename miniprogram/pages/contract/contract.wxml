@@ -1,0 +1,2 @@
+<!--pages/contract/contract.wxml-->
+<web-view src="{{contractUrl}}"/>

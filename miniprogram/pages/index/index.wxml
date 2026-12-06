@@ -1,0 +1,113 @@
+<!-- 首页 -->
+<!-- 引入wxs文件，用于过滤 -->
+<wxs module="filters" src="../../utils/filter.wxs"></wxs>
+<!-- 广告图 -->
+<view class="banner">
+  <image src="/img/index.jpeg" mode="widthFix"/>
+</view>
+<!-- 首页派券（v1.7.3）：有可领取批次才展示，无批次（含未登录）整块隐藏 -->
+<view class="coupon_zone" wx:if="{{couponList.length > 0}}">
+  <view class="coupon_zone_title">
+    <text class="cz_title">租车优惠券</text>
+    <text class="cz_more" bindtap="goCouponPage">领券中心 ›</text>
+  </view>
+  <scroll-view class="coupon_scroll" scroll-x="{{true}}" show-scrollbar="{{false}}" enhanced="{{true}}">
+    <view class="coupon_card" wx:for="{{couponList}}" wx:key="coupon_id">
+      <view class="cc_left">
+        <text class="cc_symbol">¥</text><text class="cc_amount">{{item.amount}}</text>
+      </view>
+      <view class="cc_right">
+        <view class="cc_name">{{item.name}}</view>
+        <view class="cc_date">{{item.useTimeTxt}}</view>
+      </view>
+      <view class="cc_btn {{item.can_receive ? '' : 'cc_btn_off'}}" bindtap="receiveCoupon" data-index="{{index}}">{{item.btnTxt}}</view>
+    </view>
+  </scroll-view>
+</view>
+
+<!-- 选择时间和地理位置 -->
+<view class="time_locate_zone">
+  <!-- 日期组件 -->
+  <view class="timeInfo">
+    <datetimepicker id="begin" bind:bindMultiPickerChange="bindMultiPickerChange" bind:bindCancel="bindCancel" b_txt="{{begin_time_txt}}" time = "{{quche_sourceTime}}" data-type="pickup">
+    </datetimepicker>
+    <datetimepicker id="end" bind:bindMultiPickerChange="bindMultiPickerChange" bind:bindCancel="bindCancel" b_txt="{{end_time_txt}}" time = "{{huanche_sourceTime}}" data-type="return">
+    </datetimepicker>
+  </view>
+  <!-- 地址选择器 -->
+  <view class = "locateSel">
+    <view class="pickUpAddress" bindtap="getUserPoi" data-type="pickup">
+        <text>送车上门地址:</text>
+        <text class="b_text">{{pickup_address}} </text>
+    </view>
+    <view class="returnAddress" bindtap="getUserPoi" data-type="return">
+        <text>上门收车地址:</text>
+        <text class="b_text">{{return_address}}</text>
+    </view>
+    <view class="server_text">
+      为了你的租乘体验，庞派租车默认送车上门和上门收车
+    </view>
+  </view>
+</view>
+
+<!-- 首页推荐列表 -->
+<view class="car_list">
+  <!-- 选项卡tab -->
+  <!-- <view class='tab-title'>
+      <view class="{{0 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='0' data-subject='' data-type="hot">
+        <text>庞派自营</text>
+        <hr class="line-style"/>
+      </view>
+      <view class="{{1 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='1' data-subject='1' data-type="subject">
+        <text>星选商家</text>
+        <hr class="line-style"/>
+      </view>
+      <view class="{{2 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='2' data-subject='2' data-type="subject">
+        <text>热销榜</text>
+        <hr class="line-style"/>
+      </view>
+      <view class="{{3 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='3' data-subject='3' data-type="subject">
+        <text>低价榜</text>
+        <hr class="line-style"/>
+      </view>
+  </view> -->
+
+  <!-- 瀑布流：双列各自流式排列，卡片高度由图片与内容自然决定（不再等高） -->
+  <view class="con_list">
+    <view class="flow_col">
+      <block wx:for="{{carColLeft}}" wx:key="id">
+        <template is="carCard" data="{{item: item}}" />
+      </block>
+    </view>
+    <view class="flow_col">
+      <block wx:for="{{carColRight}}" wx:key="id">
+        <template is="carCard" data="{{item: item}}" />
+      </block>
+    </view>
+  </view>
+</view>
+
+<!-- 车辆卡片模板：两列复用 -->
+<template name="carCard">
+  <view class="list" bindtap="clickItem" data-car_id="{{item.id}}">
+    <view class="img_list">
+      <image src="{{item.image_url}}" mode="widthFix"></image>
+    </view>
+    <view class="txt_list">{{item.car_name}}</view>
+    <!-- 车辆标签：填充胶囊 + 文字，空值不渲染 -->
+    <view class="tag_wrap" wx:if="{{item.des}}">
+      <text class="txt_tag">{{item.des}}</text>
+    </view>
+    <view class="price_info">
+      <!-- 优惠价：主视觉，大号数字 + 弱化符号与单位（payPrice 已在 JS 数值化） -->
+      <view class="txt_Bonus">
+        <text class="price_symbol">¥</text><text class="price_num">{{filters.toFix(item.payPrice)}}</text><text class="price_unit">/天</text>
+      </view>
+      <!-- 原价与优惠力度：仅在有差价时展示（hasDiscount 在 JS 里按数值比较得出） -->
+      <view class="price_sub" wx:if="{{item.hasDiscount}}">
+        <text class="txt_price">¥{{filters.toFix(item.day_price)}}</text>
+        <text class="save_tag">省¥{{filters.toFix(item.savePrice)}}</text>
+      </view>
+    </view>
+  </view>
+</template>
