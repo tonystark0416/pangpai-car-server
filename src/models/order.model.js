@@ -225,14 +225,36 @@ async function markOrderPaid(order_sn, transaction_id, timeEnd) {
  * @param {string} order_sn 商户订单号
  * @returns affectedRows：1=落库成功；0=订单不存在
  */
-async function markOrderRefunded(order_sn) {
+async function markOrderRefunded(order_sn, cancelFee) {
     const db = new MySQL();
-    const sqlMarkRefunded = 'UPDATE pp_order SET pay_status = 2, order_status = 4 WHERE order_sn = ?';
+    // v1.7.16：cancelFee 传入时同时落平台服务费与取消时间（admin 全额退款不传，行为不变）
+    const hasFee = cancelFee !== undefined;
+    const sqlMarkRefunded = hasFee
+        ? 'UPDATE pp_order SET pay_status = 2, order_status = 4, cancel_fee = ?, cancel_time = NOW() WHERE order_sn = ?'
+        : 'UPDATE pp_order SET pay_status = 2, order_status = 4 WHERE order_sn = ?';
     try {
-        const res = await db.query(sqlMarkRefunded, [order_sn]);
+        const res = await db.query(sqlMarkRefunded, hasFee ? [cancelFee, order_sn] : [order_sn]);
         return res.affectedRows;
     } catch (error) {
         console.error('[order] markOrderRefunded error:', error);
+        return -1;
+    } finally {
+        db.close();
+    }
+}
+
+/**
+ * v1.7.16：扣全额服务费、零退款的取消（不调微信退款，pay_status 保持 1 已支付）
+ * 带状态条件防并发二次取消；返回受影响行数（0=状态不符/已被取消）
+ */
+async function markOrderCancelledNoRefund(order_sn, cancelFee) {
+    const db = new MySQL();
+    const sql = 'UPDATE pp_order SET order_status = 4, cancel_fee = ?, cancel_time = NOW() WHERE order_sn = ? AND pay_status = 1 AND order_status = 0';
+    try {
+        const res = await db.query(sql, [cancelFee, order_sn]);
+        return res.affectedRows;
+    } catch (error) {
+        console.error('[order] markOrderCancelledNoRefund error:', error);
         return -1;
     } finally {
         db.close();
@@ -304,4 +326,5 @@ module.exports = {
     cancelUnpaidOrder,
     markOrderPaid,
     markOrderRefunded,
+    markOrderCancelledNoRefund,
 };

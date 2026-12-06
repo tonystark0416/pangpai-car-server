@@ -6,6 +6,7 @@ const config = require('../config');
 const work = require('../services/wechat/work');
 const orderModel = require('../models/order.model');
 const refundService = require('../services/refund.service');
+const { calcCancelFee } = require('../services/cancel-fee.service');
 const payModel = require('../models/pay.model');
 
 const wechatPay = new WechatPayV2(config.wxPay);
@@ -262,16 +263,84 @@ class PaymentController {
       return res.json({ code: 400, msg });
     }
     if (Number(order.order_status) !== 0) {
-      return res.json({ code: 400, msg: '订单已取车，无法取消退款，请联系客服' });
+      return res.json({ code: 400, msg: '订单当前状态不支持自助取消，请联系客服' });
+    }
+
+    // v1.7.16：按取消服务费规则计算（>48h 免费 / 24~48h 收50% / <=24h 收100%）
+    let fee;
+    try {
+      fee = calcCancelFee(order.pickup_time, order.pay_amount);
+    } catch (e) {
+      return res.json({ code: 400, msg: e.message });
     }
 
     try {
-      const result = await refundService.refundOrder(order, { refundDesc: '用户取消订单' });
-      console.log('[refund] 用户退款成功:', orderSn, '金额', result.refundFee);
-      res.json({ code: 200, msg: `退款成功，已退 ￥${result.refundFee}`, result: { refund_fee: result.refundFee } });
+      if (fee.level === 'full') {
+        // 扣全额服务费、零退款：不调微信退款（无退款流水），pay_status 保持 1，订单转已取消
+        const affected = await orderModel.markOrderCancelledNoRefund(orderSn, fee.cancel_fee);
+        if (affected === 0) {
+          return res.json({ code: 400, msg: '订单状态已变化，请刷新后重试' });
+        }
+        if (affected === -1) {
+          return res.json({ code: 500, msg: '取消失败，请稍后重试' });
+        }
+        console.log('[cancel] 全额服务费取消:', orderSn, '服务费', fee.cancel_fee);
+        return res.json({
+          code: 200,
+          msg: `订单已取消，收取服务费 ￥${fee.cancel_fee}，不退款`,
+          result: { cancel_fee: fee.cancel_fee, refund_fee: 0 },
+        });
+      }
+
+      // 免费 / 50%：走微信退款（部分退款金额已按分对齐，退款+服务费恒等于实付）
+      const result = await refundService.refundOrder(order, {
+        refundFee: fee.refund_fee,
+        cancelFee: fee.cancel_fee,
+        refundDesc: fee.level === 'free' ? '用户取消订单（免费取消）' : '用户取消订单（收取50%服务费）',
+      });
+      console.log('[refund] 用户退款成功:', orderSn, '退款', result.refundFee, '服务费', fee.cancel_fee);
+      const msg = fee.level === 'free'
+        ? `取消成功，已全额退款 ￥${result.refundFee}`
+        : `取消成功，已收取服务费 ￥${fee.cancel_fee}，退款 ￥${result.refundFee}`;
+      res.json({
+        code: 200,
+        msg,
+        result: { cancel_fee: fee.cancel_fee, refund_fee: result.refundFee },
+      });
     } catch (error) {
       console.error('[refund] 用户退款失败:', orderSn, error.message);
       res.json({ code: 500, msg: `退款失败：${error.message}` });
+    }
+  }
+
+  /**
+   * v1.7.16：取消费用预览（小程序端取消前弹窗展示）
+   * @method GET query: { orderSn, uid }
+   * @returns {code:200, result:{cancel_fee, refund_fee, cancel_hours, rule_text, cancellable, reason?}}
+   */
+  async getCancelFee(req, res) {
+    const { orderSn, uid } = { ...req.query, ...(req.body || {}) };
+    if (!orderSn || !uid) {
+      return res.json({ code: 400, msg: '缺少参数：orderSn 或 uid' });
+    }
+    const order = await orderModel.getOrderBySn(orderSn);
+    if (!order) {
+      return res.json({ code: 404, msg: '订单不存在' });
+    }
+    if (Number(order.uid) !== Number(uid)) {
+      return res.json({ code: 403, msg: '无权操作该订单' });
+    }
+    if (Number(order.pay_status) !== 1 || Number(order.order_status) !== 0) {
+      return res.json({
+        code: 200,
+        result: { cancellable: false, reason: '当前订单状态不支持自助取消' },
+      });
+    }
+    try {
+      const fee = calcCancelFee(order.pickup_time, order.pay_amount);
+      res.json({ code: 200, result: { cancellable: true, ...fee } });
+    } catch (e) {
+      res.json({ code: 400, msg: e.message });
     }
   }
 

@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.14 ｜ 日期：2026-11-08 ｜ 状态：迭代中
+> 版本：v1.7.16 ｜ 日期：2026-12-07 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -435,6 +435,32 @@ total_price                                     // 保持原价不变，GMV/报�
 | 小程序 `POST /cancelRefund` | **严格校验**：订单归属该 uid 且 `pay_status=1`（已支付）且 `order_status=0`（待取车） | 已取车后只能联系后台处理 |
 
 两端共用 `src/services/refund.service.js` 的 `refundOrder()`：调微信 `secapi/pay/refund`（需 p12 证书双向认证）→ 微信返回 `SUCCESS` 后才由 `order.model.markOrderRefunded` 落库 `pay_status=2`（已退款）+ `order_status=4`（已取消）；**微信侧退款失败时绝不改订单状态**。退款单号固定为 `R+订单号`，重复提交便于幂等。
+
+#### 订单取消服务费（v1.7.15）
+
+小程序端取消已支付订单按「距取车时间」收取平台服务费（规则单一真源 `src/services/cancel-fee.service.js`，预览与执行共用）：
+
+| 距取车时间 | 平台服务费 | 退款 | 券退回 |
+|---|---|---|---|
+| > 48 小时 | ¥0 | 实付全额 | ❌ |
+| 24 ~ 48 小时 | 实付 × 50%（按分四舍五入） | 实付 − 服务费 | ❌ |
+| ≤ 24 小时（含已过取车时间） | 实付 × 100% | ¥0 | ❌ |
+
+- **边界口径**：正好 48h/24h 算收费侧；**时间以服务端 now 为准**（pickup_time 毫秒时间戳），不信任客户端
+- **券口径（v1.7.15 用户决策）**：**所有取消/退款一律不退优惠券**（v1.7.3 的退券逻辑已移除），券保持已使用状态
+- **接口**：`GET /getCancelFee`（预览，返回 cancel_fee/refund_fee/cancel_hours/rule_text）+ `POST /cancelRefund`（执行，返回 cancel_fee/refund_fee）；小程序取消按钮先预览弹窗再确认执行
+- **落库**：`pp_order` 新增 `cancel_fee`（NULL=未收取，0=免费取消，>0=已收服务费）与 `cancel_time`（`scripts/migrate_cancel_fee.js` 幂等加列）
+- **扣 100% 零退款场景**：**不调微信退款**（无退款流水，对账不受影响），`pay_status` 保持 1 已支付、仅 `order_status=4` 已取消——由 `markOrderCancelledNoRefund` 落库（带状态条件防并发二次取消）
+- 后台订单列表新增「平台服务费」列（NULL 显示 `-`，0 显示「免费取消」）；退款弹窗已提示不退券
+
+#### 投诉补退服务费（v1.7.16）
+
+被收取平台服务费（`cancel_fee>0`）的订单，用户投诉时客服可在后台把服务费（部分或全部）退回：
+
+- **入口**：订单详情抽屉——已退款（`pay_status=2`）且 `cancel_fee>0` 的订单显示「补退服务费」按钮（替代置灰的退款按钮）；扣全额档（`pay_status=1`）订单直接用原有「退款」入口退全额
+- **规则**：可多次补退、累计退款（含商户平台手工退款补记流水）不超过实付；金额默认预填服务费全额，客服可改小；`cancel_fee` 字段**保持原值不清洗**（记录「收过多少」，退回多少看 `pp_pay_record` 退款流水，收退分离便于审计）
+- **退款单号**：同一订单第 N 笔退款为 `R+订单号+N`（此前固定 `R+订单号` 会撞号被微信拒）
+- **实现**：`refundOrder` 加 `allowPartialRefunded` 开关（仅管理端传，小程序端 `cancelRefund` 不放行）+ 累计退款封顶校验（本地先行，微信侧自身校验兜底）；弹窗展示「实付/已收服务费/已退累计」三笔账
 ⚠️ **运行前提：服务器必须部署支付证书**，否则退款返回明确的“缺少证书”错误。两种加载方式（v1.6.11 实测）：
 
 | 方式 | 配置 | 适用 |
@@ -681,7 +707,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 | 表名 | 用途 | 字段 |
 |---|---|---|
 | `pp_car` | 租赁车辆 | id, car_name(50), image_url(200), des(100), day_price, promotion_day_price(结算计价用), create_time, update_time, **status(上下架：1上架 0下架，v1.6.7)**, **sort(排序值 1~10000 整数，越小越靠前，v1.6.7)**, **clean_price/insurance_price_l1/insurance_price_l2(费用配置，v1.6.18)**, **images(JSON 数组：详情页轮播图，最多 8 张，第 1 张为主图，v1.7.6)**, **tags(JSON 数组：车辆标签，最多 6 个，v1.7.6)**, **config(JSON 对象：配置参数键值对，最多 20 项，v1.7.6)** |
-| `pp_order` | 租车订单 | 全部 23 字段均已加中文注释（v1.6.6）：id=订单ID, order_sn=订单号（PP+yyyyMMddHHmmss）, uid=下单用户ID（adp_user.id）, contact_phone=联系电话, car_id=车辆ID（pp_car.id）, rent_day=租车天数（**varchar(5)**）, rent_day_price=车辆日租金单价, rent_total_price=车辆租金合计, server_day_price=保险费单价（每天）, server_total_price=保险费合计, driver_price=司机服务费单价（每天）, driver_total_price=司机服务费合计, **clean_price=整备费快照（v1.6.18 新增，v1.6.19 调整至司机合计之后、总价之前）**, total_price=订单总价（**原价；v1.7.3 起实付另看 pay_amount**）, **coupon_id=优惠券批次号（v1.7.3）**, **coupon_sn=优惠券码（v1.7.3）**, **discount_price=优惠金额（v1.7.3）**, **pay_amount=实付金额=total_price-discount_price（v1.7.3，支付核验与退款以此为准；历史订单已回填为 total_price）**, **pay_status=支付状态 0待支付 1已支付 2已退款 3支付失败（v1.5.0）**, **transaction_id=微信支付单号**, **pay_time=支付时间**, **order_status=履约状态 0待取车 1已取车 2已还车 3已完成 4已取消（v1.5.0）**, create_time=创建时间, update_time=更新时间, pickup_address=取车地址(100), return_address=还车地址(100), pickup_time=取车时间（**varchar(50)，毫秒时间戳字符串**）, return_time=还车时间 |
+| `pp_order` | 租车订单 | 全部 23 字段均已加中文注释（v1.6.6）：id=订单ID, order_sn=订单号（PP+yyyyMMddHHmmss）, uid=下单用户ID（adp_user.id）, contact_phone=联系电话, car_id=车辆ID（pp_car.id）, rent_day=租车天数（**varchar(5)**）, rent_day_price=车辆日租金单价, rent_total_price=车辆租金合计, server_day_price=保险费单价（每天）, server_total_price=保险费合计, driver_price=司机服务费单价（每天）, driver_total_price=司机服务费合计, **clean_price=整备费快照（v1.6.18 新增，v1.6.19 调整至司机合计之后、总价之前）**, total_price=订单总价（**原价；v1.7.3 起实付另看 pay_amount**）, **coupon_id=优惠券批次号（v1.7.3）**, **coupon_sn=优惠券码（v1.7.3）**, **discount_price=优惠金额（v1.7.3）**, **pay_amount=实付金额=total_price-discount_price（v1.7.3，支付核验与退款以此为准；历史订单已回填为 total_price）**, **pay_status=支付状态 0待支付 1已支付 2已退款 3支付失败（v1.5.0）**, **transaction_id=微信支付单号**, **pay_time=支付时间**, **order_status=履约状态 0待取车 1已取车 2已还车 3已完成 4已取消（v1.5.0）**, create_time=创建时间, update_time=更新时间, pickup_address=取车地址(100), return_address=还车地址(100), pickup_time=取车时间（**varchar(50)，毫秒时间戳字符串**）, return_time=还车时间, **cancel_fee=平台服务费（v1.7.15，NULL未收取/0免费取消/>0已收）**, **cancel_time=取消时间（v1.7.15）** |
 | `pp_user` | 庞派用户（v1.6.15 从 `adp_user` 迁出，保留原主键） | id, biz_code(11), username(20), password(255), nickname(50), avatar(255), **phone(20)（v1.7.0 起为账号唯一标识，唯一索引 `uk_phone`）**, create_time, update_time |
 | `pp_user_auth` | 用户授权表（一个小程序一行） | id, user_id(关联 pp_user.id), biz_code(11), app_id(32)（预留）, openid(50), unionid(50)（待开放平台关联后启用）, create_time, update_time；唯一键 `uk_biz_openid(biz_code, openid)`，另有 idx_user / idx_unionid |
 | `pp_driver` | 驾驶证信息 | id, user_id, driver_idcard_name(10), driver_idcard_number(50), driver_idcard_url(200), driver_idcard_birth(20), create_time, update_time |
@@ -751,6 +777,8 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.16 | 2026-12-07 | **投诉补退服务费**：① `refundOrder` 加 `allowPartialRefunded` 开关放行 `pay_status=2` 订单补退（仅管理端传，小程序端不放行）+ 累计退款封顶校验（查 `pp_pay_record` 成功退款流水含手工退款补记，本次+已退≤实付）；② 退款单号支持序号 `R+订单号+N`（`genRefundNo`，同订单多次退款不再撞号）；③ 后台订单详情：已退款且有服务费（`cancel_fee>0`）订单显示「补退服务费」按钮，弹窗三笔账（实付/已收服务费/已退累计，`GET /orders/:orderSn/pay-records` 拉累计）、金额预填服务费可改小；④ 接口返回 `refunded_total`；⑤ `cancel_fee` 保持原值不清洗（收退分离审计口径）。实测：空流水累计 0、超额拦截（53+60>106 拒）、边界内放行微信（假单号 ORDERNOTEXIST 属预期）、admin-web 构建通过 | 也可用于其他投诉安抚场景（不限服务费金额语义，累计封顶即硬约束） |
+| v1.7.15 | 2026-12-07 | **订单取消服务费（平台服务费）**：① 规则单一真源 `src/services/cancel-fee.service.js`（>48h 免费 / 24~48h 收实付50% / ≤24h 收100%，正好 48h/24h 算收费侧，按分计算保证退款+服务费恒等于实付）；② 小程序端取消链路改造：先 `GET /getCancelFee` 预览（rule_text 弹窗展示）→ 用户确认 → `POST /cancelRefund` 执行；③ **扣100%零退款不调微信**（pay_status 保持 1、仅 order_status=4，对账不受影响），由 `markOrderCancelledNoRefund` 带状态条件落库防并发；免费/50% 走 `refundOrder` 部分退款（`cancel_fee`/`cancel_time` 同步落库）；④ **所有取消/退款一律不退优惠券**（v1.7.3 退券逻辑移除，用户决策）；⑤ `pp_order` 加 `cancel_fee`/`cancel_time` 两列（幂等迁移）；⑥ 后台订单列表加「平台服务费」列、退款弹窗提示不退券。实测：规则单测（49h/36.5h/23h/已过/非法时间/0.01元边界）、三档预览、全额扣费落库、二次取消防护、越权 403 全通过；免费档真调微信被假单号 ORDERNOTEXIST 拒绝属预期（链路与参数格式正确） | 官网页/对账日期修复/仓库合并见下方补记 |
 | v1.7.14 | 2026-11-08 | **订阅消息三模板接入 + 用户 CRM**：① `subscribe.js` 重构——模板注册表（订单状态提醒/新活动上线通知/优惠过期提醒，env：`SUB_TMPL_ORDER_STATUS`/`SUB_TMPL_ACTIVITY`/`SUB_TMPL_COUPON_EXPIRE`），`sendSubscribe` 返回 `{ok,errcode,errmsg}`，`pushToUser`/`sendOrderStatusNotify` 业务封装；② **模板字段自动获取**（真调 `GET /wxaapi/newtmpl/gettemplate` 验证后定稿）：按 env 模板 ID 匹配、解析 content 得字段（key/中文名/类型），缓存 1 小时失败回退旧缓存，平台改模板零代码维护——占位字段全部纠正为真实值（订单状态 `character_string9/phrase14/thing4`，活动 `time2/thing3`，优惠券 `thing1/amount2/time3/thing4`）；③ **订单状态提醒自动触发**：后台 `PUT /orders/:id/status` 改为已取车(1)/已还车(2)时异步发（支付成功触发已按需求移除）；④ **用户 CRM**（后台新功能/新页面）：`GET /crm/templates` 下发自动字段（未配置模板 `enabled=false` 前端禁用）、`POST /crm/push` 推送指定用户，失败原因如实展示；类型校验 thing≤20/phrase≤5/character_string≤32 防 47003。实测：字段自动解析、下发、参数/字段校验、真实推送全链路（到达微信，本地 openid 不匹配返回 40003 属环境差异）；admin-web 构建通过 | 小程序端需调 `wx.requestSubscribeMessage` 配置三个模板 ID 授权；服务器验证推送需用已授权的真实用户 |
 | v1.7.13 | 2026-11-08 | **小程序订阅消息（服务端发送能力）**：① 新增 `src/services/wechat/subscribe.js`——`sendSubscribe` 通用发送 + `sendPaySuccessNotify` 支付成功通知（按 uid 查 `pp_user_auth` 取 openid，复用现有 access_token 缓存）；② 触发点：支付回调成功后异步发（与企微通知并列）；③ 设计原则「尽力而为」：一次性订阅额度微信侧不可查，**不做额度记录、不建表**（以发送结果为准，43101 未订阅/额度用完属常态静默跳过），任何异常只记日志不抛出，绝不影响支付主流程；④ 配置驱动：`SUB_TMPL_PAY_SUCCESS` 未配置时**整体静默**（不查 openid、不调微信），模板申请下来填入 env 即生效；`SUB_MINIPROGRAM_STATE`/`SUB_PAY_SUCCESS_PAGE` 可配；⑤ data 字段集中一处，模板对齐只改一个函数。实测：模块加载、未配置跳过、真调微信接口（假 openid 返回 40003 被正确静默）三条路径全通过，鉴权与请求格式链路验证无误。**小程序端需调 `wx.requestSubscribeMessage` 申请授权**（详见 §2.4 订阅消息小节） | 模板 ID 待用户在公众平台申请后配置。等价于「功能开关默认关」——上线无任何行为变化 |
 | v1.7.12 | 2026-11-08 | **优惠券相对有效期：「领取后 N 小时可用」**：① `pp_coupon` 加 `valid_type`（1=固定时间段/2=领取后N小时）与 `valid_hours`（1~8760）两列（`scripts/migrate_coupon_validtype.js` 幂等加列，存量批次默认 1 行为不变）；② 领券快照分支：`valid_type=2` 时用户券 `use_start_time`=领券时刻、`use_end_time`=领券时刻+N 小时——**下游派生状态/筛选/核验全部只认用户券快照，一行未改**；③ 批次状态口径：相对券批次只看领取窗口（领取截止=结束，无 `claim_ended`），批次上 use_start/use_end 仅存领取窗口兜底；派生函数与虚拟状态筛选 SQL 同步适配；④ 后台：创建/编辑表单加「有效期类型」选项（改为相对类型必须同时给时长），列表「使用时间」列相对券显示「领取后 N 小时内可用」（`valid_text`），校验 valid_hours 范围；⑤ C 端 `/getCouponList` 新增返回 `valid_type`/`valid_hours` | **设计核心**：v1.7.7 快照机制的直接受益——用户券可用期本来就是领券时刻写死的绝对时间，相对有效期只是换了个快照来源，过期判断/结算核验/券包展示零改动。批次与用户券状态分离：批次管「还能不能领」，用户券按各自快照独立过期。实测：相对券领券快照精确 24 小时（17:34:11 → 次日 17:34:11）、我的券派生 `usable`、C 端可领列表带 `valid_type/valid_hours`、批次派生 active→领取截止后 ended、虚拟筛选 `ended` 命中、固定券全回归（含 valid_text）；期间发现并修复后台列表 `valid_text` 拼接对 mysql2 返回的 Date 对象调 `.slice` 导致的 500（改用 dayjs 格式化）；测试批次/测试券已全部废弃清理，迁移幂等重跑通过。admin-web 构建通过 |
@@ -804,3 +832,6 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 | v1.2.0 | 2026-10-07 | 工程架构重排（标准 Express 分层）：① `src/server/{controller,model,base,admin,task,router}` 与 `src/util` 重组为 `src/{routes,controllers,models,services,middlewares,utils,tasks}`；② 微信 API 双文件合并（`weixin-api.js` + `weixin.api.js` → `services/wechat/miniprogram.js`），小程序码与企微回调控制器合并（`wechat.controller.js`），multer 拆为中间件 + 控制器；③ `src/file` → `src/data`（证书与 token 缓存）；④ 清理死代码：`router/` 遗留、`unionOrder.js`、`union_tran_url.js`、`meituan.js`、`parse_query.js`、`goods.js`；⑤ 任务脚本加 `require.main` 保护并统一命名 | 接口路径与响应结构不变；上传/静态图片/404/异常兜底全链路冒烟测试通过 |
 | v1.1.0 | 2026-10-07 | Express 重构 + .env 配置化：① 原生 http switch 路由改为 Express 分层路由（`src/routes/`）；② 全部密钥/DB/路径配置迁入 `.env`（含京东联盟密钥），新增 `.env.example` 模板与 `src/config/index.js` 配置中心；③ 删除明文配置文件与 `image.js`（由 `express.static` 替代）；④ 新增 `asyncHandler` 与全局异常中间件、MySQL 连接错误容错，DB 故障不再击穿进程；⑤ 新挂载查单 `/queryWxPayOrder`、退款 `/applyRefund` 管理端接口；⑥ 修复 `pp_driver` INSERT 占位符 bug；⑦ token 刷新任务支持启动即刷新，路径可配置 | 旧接口路径与响应结构完全兼容；`npm run dev` 可本地启动 |
 | v1.0.0 | 2026-10-07 | 基线版本：对存量代码逆向梳理，形成首版需求文档；创建 `.gitignore`；初始化 Git 仓库并推送至 GitHub（pangpai-car-server） | 敏感文件（证书、密钥配置、token 缓存）已排除入库 |
+| 小程序仓库合并 | 2026-12-07 | **monorepo**：`git subtree` 将小程序前端仓库（pangpai-car-miniprogram）并入本仓库 `miniprogram/` 子目录，完整保留小程序提交历史（v1.0~v1.17）；旧仓库 GitHub 归档 | 前后端同仓库迭代，微信开发者工具打开 `miniprogram/` |
+| fix 对账日期 | 2026-11-14 | **修复「重新对账」报日期格式错误**：`pp_pay_reconcile.bill_date` 为 DATE 列，mysql2 返回 Date 对象序列化成 UTC ISO 串（还比本地日期少一天），前端原样传回被 `YYYY-MM-DD` 正则拒绝。`decorate` 统一格式化 + 前端 `slice(0,10)` 兜底 | 实测：列表返回干净字符串、校验通过、真实调通微信下载账单 |
+| PC 官网 | 2026-11-13 | **`public/index.html` 介绍页**（腾讯广告认证用）：品牌介绍/服务优势/热门车型（取 `pp_car` 真实数据）/流程/联系/小程序二维码（`public/assets/`，避开 `/images` uploads 静态路由冲突）；服务热线/地址/ICP 备案号三处占位待运营补 | 部署即生效（静态目录无需重启） |

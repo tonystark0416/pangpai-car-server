@@ -93,6 +93,15 @@
             <span class="amount-real">￥{{ realAmount(row) }}</span>
           </template>
         </el-table-column>
+        <el-table-column label="平台服务费" width="110">
+          <template #default="{ row }">
+            <!-- v1.7.16：取消服务费（NULL=未收取；0=免费取消；>0=按取消规则收取） -->
+            <span v-if="row.cancel_fee === null || row.cancel_fee === undefined">-</span>
+            <span v-else :class="Number(row.cancel_fee) > 0 ? 'amount-real' : ''">
+              {{ Number(row.cancel_fee) > 0 ? '￥' + Number(row.cancel_fee).toFixed(2) : '免费取消' }}
+            </span>
+          </template>
+        </el-table-column>
         <el-table-column label="支付状态" width="100">
           <template #default="{ row }">
             <el-tag :type="payStatusType(row.pay_status)" size="small">{{ payStatusText(row.pay_status) }}</el-tag>
@@ -196,9 +205,11 @@
           <el-button type="primary" plain @click="openAddress(detail)">修改取车/还车地址</el-button>
           <!-- v1.7.10：一键对比本地与微信侧，发现「商户平台手工退款」等不一致（只读，不改数据） -->
           <el-button type="warning" plain :loading="wxChecking" @click="checkWxPay">核对微信支付状态</el-button>
-          <el-button type="danger" plain :disabled="detail.pay_status != 1" @click="openRefund(detail)">
-            退款
-          </el-button>
+          <!-- v1.7.16：已退款订单若有服务费（收了取消费）可「补退服务费」；其余保持原口径 -->
+          <el-button v-if="Number(detail.pay_status) === 2 && Number(detail.cancel_fee) > 0"
+            type="danger" plain @click="openRefund(detail)">补退服务费</el-button>
+          <el-button v-else type="danger" plain :disabled="Number(detail.pay_status) !== 1"
+            @click="openRefund(detail)">退款</el-button>
         </div>
 
         <!-- 核对结果：一致显示成功，有差异逐条列出 -->
@@ -241,9 +252,11 @@
     </el-dialog>
 
     <!-- 退款 -->
-    <el-dialog v-model="refundVisible" title="订单退款" width="420px">
-      <el-alert type="warning" :closable="false" show-icon
-        title="退款成功后订单将变为「已退款 / 已取消」，不可撤销" style="margin-bottom: 16px" />
+    <el-dialog v-model="refundVisible" :title="refundForm.partial ? '补退服务费' : '订单退款'" width="420px">
+      <el-alert v-if="!refundForm.partial" type="warning" :closable="false" show-icon
+        title="退款成功后订单将变为「已退款 / 已取消」，不可撤销；所退订单的优惠券不再退回（v1.7.16 口径）" style="margin-bottom: 16px" />
+      <el-alert v-else type="info" :closable="false" show-icon
+        title="补退模式：向用户退回此前收取的平台服务费（投诉安抚）。每笔走微信退款并写流水，累计退款不超过实付；可多次补退" style="margin-bottom: 16px" />
       <el-form label-width="90px">
         <el-form-item label="订单号">{{ refundForm.order_sn }}</el-form-item>
         <el-form-item label="订单原价">￥{{ Number(refundForm.total_price).toFixed(2) }}</el-form-item>
@@ -254,11 +267,21 @@
         <el-form-item label="实付金额">
           <span class="amount-real">￥{{ Number(refundForm.pay_amount).toFixed(2) }}</span>
         </el-form-item>
+        <template v-if="refundForm.partial">
+          <el-form-item label="已收服务费">
+            <span class="amount-real">￥{{ Number(refundForm.cancel_fee).toFixed(2) }}</span>
+          </el-form-item>
+          <el-form-item label="已退累计">
+            <span>￥{{ Number(refundForm.refunded_total).toFixed(2) }}</span>
+            <span style="margin-left: 8px; color: #909399">（可补退上限 ￥{{ Number(refundForm.refundable_max).toFixed(2) }}）</span>
+          </el-form-item>
+        </template>
         <el-alert v-if="Number(refundForm.discount_price) > 0" type="info" :closable="false" show-icon
           title="该订单使用了优惠券，微信侧最多只能退用户的实付金额；优惠券将在退款成功后退回用户账户"
           style="margin-bottom: 16px" />
         <el-form-item label="退款金额">
-          <el-input-number v-model="refundForm.refund_fee" :min="0.01" :max="Number(refundForm.pay_amount)"
+          <el-input-number v-model="refundForm.refund_fee" :min="0.01"
+            :max="refundForm.partial ? Number(refundForm.refundable_max) : Number(refundForm.pay_amount)"
             :precision="2" :step="1" style="width: 100%" />
         </el-form-item>
         <el-form-item label="退款原因">
@@ -327,6 +350,11 @@ const refundForm = reactive({
   coupon_name: '',
   refund_fee: 0,
   refund_desc: '',
+  // v1.7.16 补退服务费模式：partial=true 时退款上限按「实付 - 累计已退」计算
+  partial: false,
+  cancel_fee: 0,        // 已收服务费
+  refunded_total: 0,    // 累计已退（含手工退款补记流水）
+  refundable_max: 0,    // 本次可退上限 = 实付 - 累计已退
 });
 
 /** 实付金额展示（历史订单 pay_amount 可能为空，兜底取原价） */
@@ -429,9 +457,29 @@ function openRefund(row) {
   // v1.7.3：默认退「实付金额」而非原价（历史订单 pay_amount 为空时兜底原价）
   const paid = Number(row.pay_amount);
   refundForm.pay_amount = paid > 0 ? paid : Number(row.total_price) || 0;
-  refundForm.refund_fee = refundForm.pay_amount;
-  refundForm.refund_desc = '';
+  // v1.7.16：补退模式（已退款订单退回服务费）
+  refundForm.partial = Number(row.pay_status) === 2;
+  refundForm.cancel_fee = Number(row.cancel_fee) || 0;
+  refundForm.refunded_total = 0;
+  refundForm.refundable_max = Number(refundForm.pay_amount);
+  refundForm.refund_fee = refundForm.partial
+    ? Math.min(Number(row.cancel_fee) || 0, Number(refundForm.pay_amount))
+    : refundForm.pay_amount;
+  refundForm.refund_desc = refundForm.partial ? '投诉安抚，退回平台服务费' : '';
   refundVisible.value = true;
+  if (refundForm.partial) {
+    // 异步拉取累计成功退款（含商户平台手工退款补记的流水），算出可补退上限
+    api.get(`/orders/${row.order_sn}/pay-records`).then((rows) => {
+      const total = (rows || [])
+        .filter((r) => Number(r.record_type) === 2 && r.status === 'SUCCESS')
+        .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+      refundForm.refunded_total = Number(total.toFixed(2));
+      refundForm.refundable_max = Math.max(0, Number((refundForm.pay_amount - refundForm.refunded_total).toFixed(2)));
+      if (refundForm.refund_fee > refundForm.refundable_max) {
+        refundForm.refund_fee = refundForm.refundable_max;
+      }
+    });
+  }
 }
 
 async function submitRefund() {
@@ -440,10 +488,13 @@ async function submitRefund() {
     ElMessage.warning('请填写退款金额');
     return;
   }
-  if (Number(refundForm.refund_fee) > Number(refundForm.pay_amount)) {
+  const feeMax = refundForm.partial ? Number(refundForm.refundable_max) : Number(refundForm.pay_amount);
+  if (Number(refundForm.refund_fee) > feeMax) {
     ElMessage.error(
-      `退款金额不能超过实付金额 ￥${Number(refundForm.pay_amount).toFixed(2)}` +
-        (Number(refundForm.discount_price) > 0 ? '（订单原价未全部实付，优惠券部分不可退）' : '')
+      refundForm.partial
+        ? `累计退款不能超过实付金额：已退 ￥${Number(refundForm.refunded_total).toFixed(2)}，本次最多可退 ￥${feeMax.toFixed(2)}`
+        : `退款金额不能超过实付金额 ￥${Number(refundForm.pay_amount).toFixed(2)}` +
+          (Number(refundForm.discount_price) > 0 ? '（订单原价未全部实付，优惠券部分不可退）' : '')
     );
     return;
   }

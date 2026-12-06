@@ -8,24 +8,35 @@
 const WechatPayV2 = require('./wechat/pay');
 const config = require('../config');
 const orderModel = require('../models/order.model');
-const couponModel = require('../models/coupon.model');
 const payModel = require('../models/pay.model');
 
 const wechatPay = new WechatPayV2(config.wxPay);
 
-/** 退款单号：R + 订单号（同一订单重复提交相同单号，便于幂等） */
-function genRefundNo(orderSn) {
-  return 'R' + orderSn;
+/** 退款单号：R + 订单号；第 N 笔（N>1）为 R+订单号+N——v1.7.16 补退服务费同一订单可多次退款，固定单号会撞号被微信拒绝 */
+function genRefundNo(orderSn, seq = 1) {
+  return seq > 1 ? 'R' + orderSn + seq : 'R' + orderSn;
+}
+
+/**
+ * 查订单累计成功退款（元）——pp_pay_record 中 record_type=退款 且 status=SUCCESS 的金额之和
+ * 含微信商户平台手工退款（后台「同步」补记的流水），口径与每日对账一致
+ */
+async function getRefundedTotal(orderSn) {
+  const rows = await payModel.listByOrderSn(orderSn);
+  return rows
+    .filter((r) => Number(r.record_type) === 2 && r.status === 'SUCCESS')
+    .reduce((sum, r) => sum + Number(r.amount || 0), 0);
 }
 
 /**
  * 执行退款
  * v1.7.3：退款金额口径由 total_price 改为 **pay_amount（实付）**
  *   - 微信退款接口的 total_fee 必须是**原支付金额**，用券后若不改会导致退款失败
- *   - 退款成功后，订单使用的优惠券退回用户账户（有效期已过则不退回）
+ *   - v1.7.16：退款后优惠券不再退回（所有订单退款一律不退券）
  * @param {object} order 订单对象（至少含 order_sn、pay_amount/total_price、uid）
  * @param {object} [options]
  * @param {number} [options.refundFee] 退款金额（元），缺省为全额实付
+ * @param {number} [options.cancelFee] 平台服务费（元）——取消服务费链路传入，落 cancel_fee/cancel_time
  * @param {string} [options.refundDesc] 退款原因
  * @returns {object} { refundFee, wxResult, couponReturned }
  */
@@ -33,8 +44,14 @@ async function refundOrder(order, options = {}) {
   if (!order || !order.order_sn) {
     throw new Error('订单不存在');
   }
-  if (order.pay_status !== undefined && Number(order.pay_status) !== 1) {
-    // 未支付/已退款的订单调用会在微信侧报「订单不可退款」，此处提前给出可读错误
+  // v1.7.16：补退服务费场景放行 pay_status=2（已退款）订单——必须显式传 allowPartialRefunded 且带金额；
+  // 小程序端 cancelRefund 不传此开关，用户无法自助触发二次退款
+  const partialRefunded = Number(order.pay_status) === 2;
+  if (partialRefunded && !options.allowPartialRefunded) {
+    throw new Error(`订单已退款（pay_status=2），补退需走管理后台「补退服务费」`);
+  }
+  if (!partialRefunded && order.pay_status !== undefined && Number(order.pay_status) !== 1) {
+    // 未支付订单调用会在微信侧报「订单不可退款」，此处提前给出可读错误
     throw new Error(`订单当前支付状态不允许退款（pay_status=${order.pay_status}，需为 1 已支付）`);
   }
 
@@ -49,16 +66,28 @@ async function refundOrder(order, options = {}) {
     throw new Error(`退款金额不合法：￥${options.refundFee || paidAmount}（订单实付 ￥${paidAmount}）`);
   }
 
+  // v1.7.16：累计退款封顶校验（本次 + 已退累计 ≤ 实付）；微信侧自身也有此校验，双保险
+  const refundedTotal = await getRefundedTotal(order.order_sn);
+  const refundedCents = Math.round(refundedTotal * 100);
+  if (refundedCents + refundFee > totalFee) {
+    throw new Error(
+      `累计退款将超过实付金额：已退 ￥${refundedTotal.toFixed(2)} + 本次 ￥${refundFee / 100} > 实付 ￥${paidAmount}`
+    );
+  }
+  // 退款单号序号：本地已有退款流水数 + 1（第 1 笔保持 R+订单号 历史规则）
+  const refundSeq = (await payModel.listByOrderSn(order.order_sn)).filter((r) => Number(r.record_type) === 2).length + 1;
+
   const wxResult = await wechatPay.refund({
     outTradeNo: order.order_sn,
-    outRefundNo: genRefundNo(order.order_sn),
+    outRefundNo: genRefundNo(order.order_sn, refundSeq),
     totalFee,
     refundFee,
     refundDesc: options.refundDesc || '订单退款',
   });
 
   // 微信退款成功后再落库（失败抛错由上层处理，不污染订单状态）
-  const affected = await orderModel.markOrderRefunded(order.order_sn);
+  // v1.7.16：cancelFee 由取消服务费链路传入（元），同时落 cancel_fee/cancel_time；admin 全额退款不传
+  const affected = await orderModel.markOrderRefunded(order.order_sn, options.cancelFee);
   if (affected === -1) {
     throw new Error('退款已在微信侧成功，但订单状态更新失败，请人工核对订单号 ' + order.order_sn);
   }
@@ -68,7 +97,7 @@ async function refundOrder(order, options = {}) {
   try {
     await payModel.savePayRecord(
       payModel.buildPayRecordFromRefund(order, wxResult, {
-        outRefundNo: genRefundNo(order.order_sn),
+        outRefundNo: genRefundNo(order.order_sn, refundSeq),
         refundFee: refundFee / 100,
         source: 'refund',
       })
@@ -77,13 +106,11 @@ async function refundOrder(order, options = {}) {
     console.error('[refund] 退款流水写入失败:', order.order_sn, e.message);
   }
 
-  // v1.7.3：退款成功后把券退回账户（券有效期已过则不退回，避免留下用不了的脏券）
-  let couponReturned = 'none';
-  if (order.coupon_sn) {
-    couponReturned = await couponModel.returnCouponByOrder(order.order_sn);
-  }
+  // v1.7.16：取消/退款一律不退优惠券（用户决策），券保持已使用状态。
+  // 此前的 v1.7.3 退券逻辑已移除；pp_user_coupon 中该订单用掉的券不再恢复。
 
-  return { refundFee: refundFee / 100, wxResult, couponReturned };
+  // 返回累计已退（含本次）供后台弹窗展示「三笔账」
+  return { refundFee: refundFee / 100, refundedTotal: (refundedCents + refundFee) / 100, refundSeq, wxResult };
 }
 
-module.exports = { refundOrder, genRefundNo };
+module.exports = { refundOrder, genRefundNo, getRefundedTotal };

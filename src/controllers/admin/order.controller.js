@@ -109,12 +109,17 @@ async function refund(req, res) {
     return res.json({ code: 404, msg: '订单不存在' });
   }
   try {
-    const result = await refundService.refundOrder(order, { refundDesc: refund_desc, refundFee: refund_fee });
-    console.log('[admin-refund] 退款成功:', order.order_sn, '金额', result.refundFee, '操作员', req.admin && req.admin.username);
+    // v1.7.16：管理端允许对已退款订单补退（投诉退回服务费），累计退款封顶由 refundOrder 校验
+    const result = await refundService.refundOrder(order, {
+      refundDesc: refund_desc,
+      refundFee: refund_fee,
+      allowPartialRefunded: true,
+    });
+    console.log('[admin-refund] 退款成功:', order.order_sn, '金额', result.refundFee, '累计', result.refundedTotal, '操作员', req.admin && req.admin.username);
     res.json({
       code: 0,
-      msg: `退款成功，已退 ￥${result.refundFee}`,
-      data: { refund_fee: result.refundFee, wx_refund_id: result.wxResult.refund_id },
+      msg: `退款成功，已退 ￥${result.refundFee}，累计已退 ￥${result.refundedTotal}`,
+      data: { refund_fee: result.refundFee, refunded_total: result.refundedTotal, wx_refund_id: result.wxResult.refund_id },
     });
   } catch (error) {
     console.error('[admin-refund] 退款失败:', order.order_sn, error.message);

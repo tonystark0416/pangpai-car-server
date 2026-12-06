@@ -133,7 +133,7 @@ Page({
     })
   },
 
-  //取消订单并退款（v1.6.11 POST /cancelRefund；仅已支付且未取车可用，B-07：增加二次确认）
+  //取消订单（v1.6.11 POST /cancelRefund；v1.7.16 起先调 /getCancelFee 预览服务费再确认）
   cancelRefund(){
     const orderInfo = this.data.orderInfo;
     if (!orderInfo || !orderInfo.order_sn) {
@@ -147,44 +147,72 @@ Page({
       })
       return;
     }
-    wx.showModal({
-      title: '取消订单退款',
-      content: '确认取消该订单并申请全额退款吗？退款成功后订单不可恢复。',
-      success: (modalRes) => {
-        if (!modalRes.confirm) {
-          return;
-        }
-        wx.showLoading({
-          title: '退款处理中',
-          mask: true
+    wx.showLoading({ title: '计算取消费', mask: true })
+    //v1.7.16：先向后端预览取消费用（规则单一真源在服务端，弹窗看到的与实际扣的一致）
+    request({
+      url: '/getCancelFee',
+      method: 'GET',
+      data: {
+        orderSn: orderInfo.order_sn,
+        uid: app.globalData.userid
+      }
+    }).then((data) => {
+      wx.hideLoading();
+      const r = data && data.result;
+      if (!data || data.code !== 200 || !r) {
+        wx.showToast({
+          title: (data && data.msg) || '取消费计算失败，请稍后重试',
+          icon: 'none',
+          duration: 2500
         })
-        request({
-          url: '/cancelRefund',
-          method: 'POST',
-          data:{
-            orderSn: orderInfo.order_sn,
-            uid: app.globalData.userid
+        return;
+      }
+      if (r.cancellable === false) {
+        wx.showToast({
+          title: r.reason || '当前订单状态不支持自助取消',
+          icon: 'none',
+          duration: 2500
+        })
+        return;
+      }
+      wx.showModal({
+        title: '取消订单',
+        content: r.rule_text + '。确认取消吗？取消后订单不可恢复。',
+        success: (modalRes) => {
+          if (!modalRes.confirm) {
+            return;
           }
-        }).then((data) => {
-          wx.hideLoading();
-          console.log(data);
-          //成功 {code:200, msg:'退款成功，已退 ￥xx'}；失败按 res.msg 提示（403/404/400/500）
-          if (data && data.code === 200) {
-            wx.showToast({
-              title: data.msg || '退款成功',
-              icon:'success',
-              mask:true,
-              duration: 2500
-            })
-            //退款成功后订单变为 已退款(pay_status=2) + 已取消(order_status=4)，以服务端为准重新拉取
-            this.getOrderDetail(orderInfo.order_sn)
-          }else{
-            wx.showToast({
-              title: (data && data.msg) || '退款失败，请稍后重试',
-              icon:'none',
-              duration: 2500
-            })
-          }
+          wx.showLoading({
+            title: '取消处理中',
+            mask: true
+          })
+          request({
+            url: '/cancelRefund',
+            method: 'POST',
+            data:{
+              orderSn: orderInfo.order_sn,
+              uid: app.globalData.userid
+            }
+          }).then((data) => {
+            wx.hideLoading();
+            console.log(data);
+            //成功 {code:200, msg:'取消成功...'}；失败按 res.msg 提示（403/404/400/500）
+            if (data && data.code === 200) {
+              wx.showToast({
+                title: data.msg || '取消成功',
+                icon:'none',
+                mask:true,
+                duration: 3000
+              })
+              //取消后订单变为 已取消(order_status=4)，以服务端为准重新拉取
+              this.getOrderDetail(orderInfo.order_sn)
+            }else{
+              wx.showToast({
+                title: (data && data.msg) || '取消失败，请稍后重试',
+                icon:'none',
+                duration: 2500
+              })
+            }
         }).catch(() => {
           wx.hideLoading();
         })
