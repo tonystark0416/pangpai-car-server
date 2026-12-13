@@ -59,6 +59,22 @@
       <view class="cost_price">¥{{payAmount}}</view>
     </view>
   </view>
+  <!-- v1.7.18：退款记录（含自助取消退款与后台补退服务费），累计退款随多次退款动态累加 -->
+  <view class="order_refund_info" wx:if="{{refundRecords.length > 0}}">
+    <view class="title">退款记录</view>
+    <hr class="line-style"/>
+    <view class="refund_total">
+      <view class="cost_name">累计退款</view>
+      <view class="refund_total_price">¥{{refundedTotal}}</view>
+    </view>
+    <view class="refund_item" wx:for="{{refundRecords}}" wx:key="index">
+      <view class="refund_item_main">
+        <view class="refund_amount">¥{{item.amount}}</view>
+        <view class="refund_status {{item.status === 'SUCCESS' ? 'refund_ok' : 'refund_pending'}}">{{item.status_text || item.status}}</view>
+      </view>
+      <view class="refund_meta">{{item.time_text}}<text wx:if="{{item.source_text}}" class="refund_source"> · {{item.source_text}}</text></view>
+    </view>
+  </view>
   <view class="operation">
     <view class="op_pay" wx:if="{{canPay}}"><button class="btn_pay" bind:tap="goPay">发起支付</button></view>
     <view class="op_cancel" wx:if="{{canCancel}}"><button class="btn_cancel" bind:tap="cancelOrder">取消订单</button></view>

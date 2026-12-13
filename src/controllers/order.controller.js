@@ -2,6 +2,7 @@
  * 订单控制器
  */
 const order = require('../models/order.model');
+const payModel = require('../models/pay.model');
 const couponModel = require('../models/coupon.model');
 const pricing = require('../services/pricing.service');
 const couponService = require('../services/coupon.service');
@@ -148,6 +149,42 @@ async function getOrderDetail(req, res) {
 }
 
 /**
+ * 查询订单退款记录（v1.7.18 新增，C 端只读）
+ * @method GET ?orderSn=&uid=
+ * 归属校验：order_sn + uid 必须匹配，防止越权看他人资金流水；
+ * 只返回安全字段（类型/金额/状态/时间/来源），不吐 raw / 微信单号等原文。
+ */
+async function getOrderPayRecords(req, res) {
+  const { orderSn, uid } = req.query;
+  if (!orderSn || !uid) {
+    return res.json({ code: 400, msg: '缺少参数：orderSn 或 uid' });
+  }
+  const orderInfo = await order.getOrderBySn(orderSn);
+  if (!orderInfo || String(orderInfo.uid) !== String(uid)) {
+    return res.json({ code: 403, msg: '无权查看该订单的退款记录' });
+  }
+  const rows = await payModel.listByOrderSn(orderSn);
+  // 只保留退款流水，字段白名单；倒序（最新在前）
+  const refunds = rows
+    .filter((r) => Number(r.record_type) === 2)
+    .map((r) => ({
+      amount: Number(r.amount),
+      status: r.status,
+      status_text: r.status_text,
+      source_text: r.source_text,
+      // 时间统一格式化为东八区 YYYY-MM-DD HH:mm:ss（不吐 ISO UTC 串给前端）
+      time_text: r.trade_time || r.create_time
+        ? new Date(r.trade_time || r.create_time).toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 19)
+        : '',
+    }))
+    .reverse();
+  const refundedTotal = Number(refunds
+    .filter((r) => r.status === 'SUCCESS')
+    .reduce((sum, r) => sum + r.amount, 0).toFixed(2));
+  res.json({ code: 200, result: { refunds, refunded_total: refundedTotal } });
+}
+
+/**
  * 取消订单（v1.6.16，仅用于**未支付**订单，不涉及资金）
  *
  * 与 POST /cancelRefund 的分工：
@@ -200,5 +237,6 @@ module.exports = {
   createOrder,
   getOrderList,
   getOrderDetail,
+  getOrderPayRecords,
   cancelOrder,
 };

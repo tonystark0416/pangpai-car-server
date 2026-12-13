@@ -37,6 +37,7 @@ async function getRefundedTotal(orderSn) {
  * @param {object} [options]
  * @param {number} [options.refundFee] 退款金额（元），缺省为全额实付
  * @param {number} [options.cancelFee] 平台服务费（元）——取消服务费链路传入，落 cancel_fee/cancel_time
+ * @param {boolean} [options.deductCancelFee] v1.7.18 补退服务费后按本次退款金额冲减 cancel_fee（下限 0），仅管理端补退传
  * @param {string} [options.refundDesc] 退款原因
  * @returns {object} { refundFee, wxResult, couponReturned }
  */
@@ -90,6 +91,15 @@ async function refundOrder(order, options = {}) {
   const affected = await orderModel.markOrderRefunded(order.order_sn, options.cancelFee);
   if (affected === -1) {
     throw new Error('退款已在微信侧成功，但订单状态更新失败，请人工核对订单号 ' + order.order_sn);
+  }
+
+  // v1.7.18：补退服务费后按本次退款金额冲减 cancel_fee（管理端补退专用开关）
+  // 必须在 markOrderRefunded 之后——否则 C 端首退传的 cancelFee 会被冲减逻辑覆盖语义
+  if (options.deductCancelFee) {
+    const dec = await orderModel.decrementCancelFee(order.order_sn, refundFee / 100);
+    if (dec === -1) {
+      console.error('[refund] 补退服务费冲减 cancel_fee 失败:', order.order_sn);
+    }
   }
 
   // v1.7.9：写退款流水——此前退款只改订单状态，退了多少/何时退的/到账没到，本地一概查不到

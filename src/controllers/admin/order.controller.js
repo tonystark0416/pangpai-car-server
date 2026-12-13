@@ -110,10 +110,13 @@ async function refund(req, res) {
   }
   try {
     // v1.7.16：管理端允许对已退款订单补退（投诉退回服务费），累计退款封顶由 refundOrder 校验
+    // v1.7.18：仅「已退款订单的补退」(pay_status=2) 冲减 cancel_fee；全额首退不传，服务费不受影响
+    const isSupplement = Number(order.pay_status) === 2;
     const result = await refundService.refundOrder(order, {
       refundDesc: refund_desc,
       refundFee: refund_fee,
       allowPartialRefunded: true,
+      deductCancelFee: isSupplement,
     });
     console.log('[admin-refund] 退款成功:', order.order_sn, '金额', result.refundFee, '累计', result.refundedTotal, '操作员', req.admin && req.admin.username);
     res.json({

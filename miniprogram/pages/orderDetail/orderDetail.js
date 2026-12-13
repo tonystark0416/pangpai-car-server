@@ -22,7 +22,10 @@ Page({
     canCancel:false,
     canCancelRefund:false,
     canKefu:false,
-    showUnpayTip:false
+    showUnpayTip:false,
+    // v1.7.18：退款记录（每笔金额 + 累计退款，多次退款动态累加）
+    refundRecords:[],
+    refundedTotal:'0.00'
   },
 
   //取消订单（仅未支付订单，v1.6.16 POST /cancelOrder；B-07：增加二次确认）
@@ -110,7 +113,9 @@ Page({
           canCancel:false,
           canCancelRefund:false,
           canKefu:false,
-          showUnpayTip:false
+          showUnpayTip:false,
+          refundRecords:[],
+          refundedTotal:'0.00'
         })
         return;
       }
@@ -130,6 +135,36 @@ Page({
         canKefu:status.canKefu,
         showUnpayTip:status.showUnpayTip
       })
+      // v1.7.18：拉取退款记录（每次刷新详情都重新取，补退后累计金额自动跟着变）
+      this.loadRefundRecords(orderSn)
+    })
+  },
+
+  // v1.7.18：加载退款记录——每笔金额 + 累计退款总额
+  loadRefundRecords(orderSn){
+    request({
+      url: '/getOrderPayRecords',
+      data:{
+        orderSn:orderSn,
+        uid:app.globalData.userid
+      }
+    }).then((data) => {
+      if (!data || data.code !== 200 || !data.result) {
+        return;
+      }
+      const refunds = data.result.refunds || [];
+      const total = data.result.refunded_total;
+      // 金额保留两位小数，避免 124.5 这类展示成一位
+      const fmt = (n) => Number(n).toFixed(2);
+      this.setData({
+        refundRecords: refunds.map((r) => ({
+          ...r,
+          amount: fmt(r.amount)
+        })),
+        refundedTotal: fmt(total)
+      })
+    }).catch(() => {
+      // 退款记录是辅助信息，拉取失败不影响详情主流程
     })
   },
 

@@ -116,7 +116,10 @@ function buildPayRecordFromRefund(order, wx, opt = {}) {
     record_type: RECORD_TYPE.REFUND,
     order_sn: order?.order_sn || wx.out_trade_no,
     uid: order?.uid ?? null,
-    out_trade_no: wx.out_trade_no || order?.order_sn,
+    // v1.7.18：退款流水不再写 out_trade_no。uk_pay(record_type,out_trade_no) 会让同一订单的
+    // 第二笔退款命中唯一键而覆盖第一笔（MySQL 唯一键允许多个 NULL）；订单号由 order_sn 承载，
+    // 退款幂等交给 uk_refund_no(out_refund_no)。历史退款流水由 migrate_refund_dedup.js 迁移。
+    out_trade_no: null,
     out_refund_no: opt.outRefundNo || pickRefund(wx, 'out_refund_no') || null,
     transaction_id: wx.transaction_id || order?.transaction_id || null,
     refund_id: pickRefund(wx, 'refund_id') || wx.refund_id || null,

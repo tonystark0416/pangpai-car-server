@@ -58,6 +58,7 @@
     - [4.8.1 可领取券列表](#481-可领取券列表)
     - [4.8.2 领取优惠券](#482-领取优惠券)
     - [4.8.3 我的券包（结算页可用券列表）](#483-我的券包结算页可用券列表)
+  - [4.9 订单退款记录（v1.7.18 新增）](#49-订单退款记录v1718-新增)
 - [5. 文件上传与 OCR 识别](#5-文件上传与-ocr-识别)
   - [5.1 上传图片](#51-上传图片)
   - [5.2 身份证 OCR 识别](#52-身份证-ocr-识别)
@@ -481,6 +482,22 @@ async onGetPhone(e) {
 
 > **金额口径提醒**：`/checkout` 与 `/createOrder` 返回的 **`total_price` 是原价**，用券后请用 **`pay_amount`（实付）** 传给 `/getWxPay` 支付，否则服务端会拦截并提示「支付金额与订单金额不一致」。券抵扣后应付为 0 时暂不支持下单（返回 `400` 并自动退券）。
 
+### 4.9 订单退款记录（v1.7.18 新增）
+
+供订单详情页展示「退款记录」区块——含用户自助取消退款、后台补退服务费、商户平台手工退款补记等所有退款流水。
+
+| 项 | 内容 |
+|---|---|
+| 方法 / 路径 | `GET /getOrderPayRecords` |
+| 入参 | `orderSn`（订单号，必填）、`uid`（用户 ID，必填）；均为 query 参数 |
+| 成功 | `{code:200, result:{ refunds:[...], refunded_total: number }}` |
+| `refunds[]` 字段 | `amount`（该笔退款金额，元）、`status`（`SUCCESS` 成功 / `PROCESSING` 处理中 / `FAIL` 失败等）、`status_text`（中文，如「退款成功」）、`source_text`（来源中文，如「退款」「后台同步」「历史回填」「每日对账补录」）、`time_text`（东八区 `YYYY-MM-DD HH:mm:ss`，优先微信退款成功时间，无则取流水创建时间） |
+| `refunds[]` 顺序 | **最新在前**（倒序），与展示习惯一致 |
+| `refunded_total` | **累计成功退款金额**（仅 `status=SUCCESS` 累加，元）——多次退款时该值随之累加变化，前端直接展示为「累计退款」 |
+| 失败 | `{code:400, msg:'缺少参数：orderSn 或 uid'}` / `{code:403, msg:'无权查看该订单的退款记录'}`（orderSn 与 uid 不匹配） |
+| 安全 | **按 uid 校验订单归属**，只能查自己的订单；不返回微信原始报文、退款单号等敏感字段，仅返回展示所需白名单字段 |
+| 前端用法 | 进入订单详情、以及每次取消/退款后刷新详情时一并调用；有 `refunds.length>0` 才展示区块。每笔显示 `amount` + `status_text`（非成功态高亮提示），顶部显示 `refunded_total`。金额用 `toFixed(2)` 展示，避免 `124.5` 少一位 |
+
 ## 5. 文件上传与 OCR 识别
 
 ### 5.1 上传图片
@@ -526,6 +543,7 @@ async onGetPhone(e) {
 
 | 版本 | 日期 | 涉及接口 | 变更内容 | 前端是否需改 |
 |---|---|---|---|---|
+| v1.7.18 | 2026-12-14 | `GET /getOrderPayRecords`（新增） | 新增订单退款记录查询：入参 `orderSn`+`uid`（按 uid 校验归属），返回 `refunds[]`（每笔 `amount`/`status_text`/`source_text`/`time_text`，最新在前）与 `refunded_total`（累计成功退款，多次退款累加变化）。仅返回安全白名单字段，不吐 raw/微信单号 | **需要**：订单详情页新增「退款记录」区块（见 §4.9）——每笔显示金额+状态，顶部显示累计退款；进入详情与每次退款后刷新时都调用。已同步实现（miniprogram/pages/orderDetail） |
 | v1.7.15 | 2026-12-07 | `GET /getCancelFee`（新增）、`POST /cancelRefund` | **已支付订单取消改为「取消服务费」规则**：>48h 免费退全款 / 24~48h 收实付50% / ≤24h 收全额不退款（正好 48h/24h 算收费侧）；**所有取消一律不退优惠券**。取消前先调 `getCancelFee` 预览（返回 `rule_text` 弹窗文案），确认后调 `cancelRefund`（成功返回 `cancel_fee`/`refund_fee`，msg 文案也变了）；扣 100% 档订单 `pay_status` 保持 1 | **需要**：orderDetail 取消按钮改为「预览→弹窗→确认」两步（已同步实现，见 miniprogram/pages/orderDetail），勿再写死「全额退款」文案 |
 | v1.7.12 | 2026-11-08 | `GET /getCouponList`、`POST /receiveCoupon` | **优惠券支持「领取后 N 小时可用」**：可领列表新增 `valid_type`（1=固定时间段 / 2=领取后N小时可用）与 `valid_hours`。`valid_type=2` 时**批次上的 `use_start_time/use_end_time` 只是兜底值**，真实可用期以领券成功返回的 `use_start_time/use_end_time`（= 领券时刻 ~ +N 小时）为准；券包/结算页的 `usable`、`state` 判断逻辑不变 | **可选**：`valid_type=2` 的券建议把可领列表文案拼成「领取后 N 小时内可用」（别展示批次时间）；不展示也不会出错，领券后券包里的过期判断服务端已处理 |
 | v1.7.7 | 2026-11-02 | `GET /getUserCoupons` | **券包新增「已过期」状态**：`status` 字段只有 0/1/2 表达不了过期，现新增只读的**派生状态** `state`（`usable`/`not_start`/**`expired`**/`used`/`invalid`）与中文 `state_text`。**服务端已按「可用在前、过期靠后」排好序**。筛选也支持传 `status=expired`/`usable` | **需要**：券包展示改用 `state_text`（用 `status_text` 的话过期券会一直显示「未使用」）；**过期券保留并置灰**展示即可，不要隐藏（用户要能看到自己领过什么） |

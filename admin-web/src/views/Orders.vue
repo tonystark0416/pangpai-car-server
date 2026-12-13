@@ -168,6 +168,7 @@
         <el-descriptions-item label="车辆租金">￥{{ detail.rent_total_price }}</el-descriptions-item>
         <el-descriptions-item label="保险费">￥{{ detail.server_total_price }}</el-descriptions-item>
         <el-descriptions-item label="司机费">￥{{ detail.driver_total_price }}</el-descriptions-item>
+        <el-descriptions-item label="整备费">￥{{ Number(detail.clean_price || 0).toFixed(2) }}</el-descriptions-item>
         <el-descriptions-item label="订单原价">￥{{ Number(detail.total_price).toFixed(2) }}</el-descriptions-item>
         <el-descriptions-item label="优惠券">
           <span v-if="detail.coupon_sn">

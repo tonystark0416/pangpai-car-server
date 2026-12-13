@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.17 ｜ 日期：2026-12-13 ｜ 状态：迭代中
+> 版本：v1.7.18 ｜ 日期：2026-12-14 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -458,8 +458,10 @@ total_price                                     // 保持原价不变，GMV/报�
 被收取平台服务费（`cancel_fee>0`）的订单，用户投诉时客服可在后台把服务费（部分或全部）退回：
 
 - **入口**：订单详情抽屉——已退款（`pay_status=2`）且 `cancel_fee>0` 的订单显示「补退服务费」按钮（替代置灰的退款按钮）；扣全额档（`pay_status=1`）订单直接用原有「退款」入口退全额
-- **规则**：可多次补退、累计退款（含商户平台手工退款补记流水）不超过实付；金额默认预填服务费全额，客服可改小；`cancel_fee` 字段**保持原值不清洗**（记录「收过多少」，退回多少看 `pp_pay_record` 退款流水，收退分离便于审计）
+- **规则**：可多次补退、累计退款（含商户平台手工退款补记流水）不超过实付；金额默认预填服务费全额，客服可改小
+- **`cancel_fee` 口径（v1.7.18 修正）**：v1.7.16 原设计「保持原值不清洗」，实测发现客服补退后后台服务费列仍显示原金额、易被当成没退。v1.7.18 改为——**补退成功后按本次退款金额冲减 `cancel_fee`（`GREATEST(0, 原值-补退额)`，下限 0），`cancel_time` 保持原值**；`refundOrder` 新增 `deductCancelFee` 开关，仅管理端对已退款订单（`pay_status=2`）的补退传，C 端首退与后台全额退款不冲减
 - **退款单号**：同一订单第 N 笔退款为 `R+订单号+N`（此前固定 `R+订单号` 会撞号被微信拒）
+- **退款流水（v1.7.18 修复）**：旧唯一键 `uk_pay(record_type,out_trade_no)` 导致同订单第二笔退款命中唯一键被 `ON DUPLICATE KEY UPDATE` **覆盖**，本地只剩 1 条（支付管理看不到补退、`getRefundedTotal` 少算、`refundSeq` 恒为 2 导致下次补退与微信撞号）。修复：退款流水不再写 `out_trade_no`（置 NULL，MySQL 唯一键允许多个 NULL），退款幂等交给 `uk_refund_no(out_refund_no)`；历史退款流水由 `scripts/migrate_refund_dedup.js` 幂等迁移，已发生订单用 `scripts/fix_refund_records.js <订单号> [--apply]` 从微信补录并冲减服务费
 - **实现**：`refundOrder` 加 `allowPartialRefunded` 开关（仅管理端传，小程序端 `cancelRefund` 不放行）+ 累计退款封顶校验（本地先行，微信侧自身校验兜底）；弹窗展示「实付/已收服务费/已退累计」三笔账
 ⚠️ **运行前提：服务器必须部署支付证书**，否则退款返回明确的“缺少证书”错误。两种加载方式（v1.6.11 实测）：
 
@@ -777,6 +779,8 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.18 | 2026-12-14 | **后台详情补整备费 + 小程序订单详情新增退款记录**：① 后台订单详情抽屉费用区补「整备费」一行（`admin-web/src/views/Orders.vue`，后端 `getOrderDetail` 的 `SELECT *` 已含 `clean_price`，纯前端改动）。② 新增 C 端接口 `GET /getOrderPayRecords?orderSn=&uid=`——按 uid 校验订单归属（越权 403），复用 `payModel.listByOrderSn` 只返回退款流水的白名单字段（金额/状态/来源/时间，不吐 raw 与微信单号），时间统一东八区格式；返回 `refunds[]`（最新在前）+ `refunded_total`（仅 SUCCESS 累加）。③ 小程序订单详情新增「退款记录」区块：每笔显示单笔金额+状态（非成功态高亮），顶部「累计退款」随多次退款动态累加；进入详情与每次退款后刷新都重新拉取。实测：正确 uid 返回 2 笔退款各 124.50 + 累计 249、越权 403、缺参 400；接口文档 §4.9 与两份 Change Log 已同步 | 小程序基线 v1.20；接口文档已更新 |
+| v1.7.18 | 2026-12-14 | **修复补退服务费两处问题（订单 PP20261214000042 实测暴露）**：① **退款流水被覆盖**——旧唯一键 `uk_pay(record_type,out_trade_no)` 让同订单第 2 笔退款命中唯一键被 `ON DUPLICATE KEY UPDATE` 覆盖，本地只剩首笔（支付管理看不到补退、`getRefundedTotal` 少算、`refundSeq` 恒为 2 致下次补退与微信撞号）；修复为退款流水 `out_trade_no=NULL`（订单号仍存 `order_sn`），退款幂等交给 `uk_refund_no`，配套幂等迁移 `scripts/migrate_refund_dedup.js`。② **服务费未冲减**——v1.7.16 原设计 `cancel_fee` 保持原值，客服补退后仍显示原金额；改为按补退额冲减（`GREATEST(0,原值-补退额)`，`cancel_time` 不变），`refundOrder` 新增 `deductCancelFee` 开关仅管理端补退（`pay_status=2`）传，C 端首退/后台全额退款不冲减。③ 一次性修复脚本 `scripts/fix_refund_records.js`（dry-run 默认、`--apply` 写入，从微信 refundQuery 补录缺失流水 + 按「实付-微信退款合计」校正 cancel_fee，幂等）。实测：该单微信 2 笔退款各 124.50，本地补录后 3 条流水（1 支付+2 退款）、`cancel_fee` 124.50→0，重跑无变化；8 条历史退款流水迁移后 out_trade_no 全 NULL；routes 冒烟、esbuild 语法、admin-web build 全通过 | 涉及生产库写操作（已执行）；不涉及 C 端接口，接口文档无需变更 |
 | v1.7.17 | 2026-12-13 | **修复小程序订单详情页编译错误（v1.7.16 收尾）**：`miniprogram/pages/orderDetail/orderDetail.js` 的 `cancelRefund()` 中，外层 `request('/getCancelFee').then((data) => {...})` 回调缺少闭合 `)`，导致微信开发者工具/Babel 在 `goPay` 处报 `Unexpected token, expected "," (224:7)`、该页面模块无法加载（运行时连带 `module 'pages/orderDetail/orderDetail.js' is not defined`）。补回 `)` 闭合 `.then()`，取消服务费三档规则与取消流程业务逻辑零改动。验证：括号栈深度归零且无错配、`node --check` 通过、esbuild 对照解析（HEAD 报 `Expected ")" but found ":" @224:7`，修复后通过）。本次纯语法修复，不涉及 C 端接口，`docs/api-for-miniprogram.md` 无需变更 | 编译阻塞级 Bug；`GET /getCancelFee` 与 `POST /cancelRefund` 入参/响应不变 |
 | v1.7.16 | 2026-12-07 | **投诉补退服务费**：① `refundOrder` 加 `allowPartialRefunded` 开关放行 `pay_status=2` 订单补退（仅管理端传，小程序端不放行）+ 累计退款封顶校验（查 `pp_pay_record` 成功退款流水含手工退款补记，本次+已退≤实付）；② 退款单号支持序号 `R+订单号+N`（`genRefundNo`，同订单多次退款不再撞号）；③ 后台订单详情：已退款且有服务费（`cancel_fee>0`）订单显示「补退服务费」按钮，弹窗三笔账（实付/已收服务费/已退累计，`GET /orders/:orderSn/pay-records` 拉累计）、金额预填服务费可改小；④ 接口返回 `refunded_total`；⑤ `cancel_fee` 保持原值不清洗（收退分离审计口径）。实测：空流水累计 0、超额拦截（53+60>106 拒）、边界内放行微信（假单号 ORDERNOTEXIST 属预期）、admin-web 构建通过 | 也可用于其他投诉安抚场景（不限服务费金额语义，累计封顶即硬约束） |
 | v1.7.15 | 2026-12-07 | **订单取消服务费（平台服务费）**：① 规则单一真源 `src/services/cancel-fee.service.js`（>48h 免费 / 24~48h 收实付50% / ≤24h 收100%，正好 48h/24h 算收费侧，按分计算保证退款+服务费恒等于实付）；② 小程序端取消链路改造：先 `GET /getCancelFee` 预览（rule_text 弹窗展示）→ 用户确认 → `POST /cancelRefund` 执行；③ **扣100%零退款不调微信**（pay_status 保持 1、仅 order_status=4，对账不受影响），由 `markOrderCancelledNoRefund` 带状态条件落库防并发；免费/50% 走 `refundOrder` 部分退款（`cancel_fee`/`cancel_time` 同步落库）；④ **所有取消/退款一律不退优惠券**（v1.7.3 退券逻辑移除，用户决策）；⑤ `pp_order` 加 `cancel_fee`/`cancel_time` 两列（幂等迁移）；⑥ 后台订单列表加「平台服务费」列、退款弹窗提示不退券。实测：规则单测（49h/36.5h/23h/已过/非法时间/0.01元边界）、三档预览、全额扣费落库、二次取消防护、越权 403 全通过；免费档真调微信被假单号 ORDERNOTEXIST 拒绝属预期（链路与参数格式正确） | 官网页/对账日期修复/仓库合并见下方补记 |

@@ -316,6 +316,26 @@ async function cancelUnpaidOrder(order_sn, uid) {
     }
 }
 
+/**
+ * v1.7.18：补退服务费后按补退金额冲减 cancel_fee（下限 0），保持 cancel_time 原值
+ * 用 GREATEST 防止超额补退把服务费减成负数；affectedRows：1=更新成功，0=订单不存在
+ * @param {string} order_sn
+ * @param {number} amount 本次补退金额（元）
+ */
+async function decrementCancelFee(order_sn, amount) {
+    const db = new MySQL();
+    const sql = 'UPDATE pp_order SET cancel_fee = GREATEST(0, IFNULL(cancel_fee, 0) - ?) WHERE order_sn = ?';
+    try {
+        const res = await db.query(sql, [Number(amount), order_sn]);
+        return res.affectedRows;
+    } catch (error) {
+        console.error('[order] decrementCancelFee error:', error);
+        return -1;
+    } finally {
+        db.close();
+    }
+}
+
 module.exports = {
     createOrder,
     genOrderSn,
@@ -327,4 +347,5 @@ module.exports = {
     markOrderPaid,
     markOrderRefunded,
     markOrderCancelledNoRefund,
+    decrementCancelFee,
 };
