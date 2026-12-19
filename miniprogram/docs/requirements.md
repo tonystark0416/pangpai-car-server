@@ -6,7 +6,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 文档创建时间 | 2026-09-10 |
-| 当前代码基线 | v1.21（2026-12-14：文档与代码对齐——支付口径 `total_price`→`pay_amount`、业务范围去深圳、员工端残留清理、页面数 7→9、接口清单补 `getCarFee`/`getCancelFee`/`getOrderPayRecords`；无代码改动）；此前 v1.20（2026-12-14：订单详情页新增「退款记录」区块——每笔退款显示单笔金额+状态，顶部累计退款随多次退款动态累加；对接 `GET /getOrderPayRecords`）；此前 v1.19（2026-12-13：修复订单详情页 `cancelRefund()` 外层 `.then()` 缺闭合右括号导致的编译错误，业务逻辑零改动）；此前 v1.18（2026-12-07：订单详情页取消流程对接取消费规则——先 `GET /getCancelFee` 预览弹窗再确认执行；此前 （2026-11-08：新增订阅消息（详情页去下单时触发）；此前 v1.16 服务城市收紧为广州/佛山、 v1.15 对接优惠券 state 状态与 valid_type 文案（v1.7.7/1.7.12）、 v1.14 临时切本地联调后切回线上、 v1.13 临时切本地联调、 v1.12 新增车辆详情页（轮播/标签/配置/试算/券后价）、 v1.11 个人中心接入联系客服、v1.10 接入优惠券（首页派券/结算页用券/券页）、v1.9 新增个人中心 tab 页、v1.8 登录注册改造 + 登录态守卫、v1.7 结算页对齐 v1.6.18 保险档位制、v1.6 订单列表接入 v1.6.17 筛选与分页、v1.5 对接 `/cancelOrder`、v1.4 对齐 v1.6.12 计价口径、v1.3 对接 `/cancelRefund`、v1.2 对齐 v1.6.8 接口、v1.1 iOS 风格改版、v1.0 员工端下线 + 统一请求层） |
+| 当前代码基线 | v1.22（2026-12-20：首页新增车型分类 tab——第 1 个「推荐」=全部车辆，其余按 `/getCarCategories` 渲染、`/getCarList` 传 `categoryId` 筛选；对接后端 v1.7.20）；此前 v1.21（2026-12-14：文档与代码对齐——支付口径 `total_price`→`pay_amount`、业务范围去深圳、员工端残留清理、页面数 7→9、接口清单补 `getCarFee`/`getCancelFee`/`getOrderPayRecords`；无代码改动）；此前 v1.20（2026-12-14：订单详情页新增「退款记录」区块——每笔退款显示单笔金额+状态，顶部累计退款随多次退款动态累加；对接 `GET /getOrderPayRecords`）；此前 v1.19（2026-12-13：修复订单详情页 `cancelRefund()` 外层 `.then()` 缺闭合右括号导致的编译错误，业务逻辑零改动）；此前 v1.18（2026-12-07：订单详情页取消流程对接取消费规则——先 `GET /getCancelFee` 预览弹窗再确认执行；此前 （2026-11-08：新增订阅消息（详情页去下单时触发）；此前 v1.16 服务城市收紧为广州/佛山、 v1.15 对接优惠券 state 状态与 valid_type 文案（v1.7.7/1.7.12）、 v1.14 临时切本地联调后切回线上、 v1.13 临时切本地联调、 v1.12 新增车辆详情页（轮播/标签/配置/试算/券后价）、 v1.11 个人中心接入联系客服、v1.10 接入优惠券（首页派券/结算页用券/券页）、v1.9 新增个人中心 tab 页、v1.8 登录注册改造 + 登录态守卫、v1.7 结算页对齐 v1.6.18 保险档位制、v1.6 订单列表接入 v1.6.17 筛选与分页、v1.5 对接 `/cancelOrder`、v1.4 对齐 v1.6.12 计价口径、v1.3 对接 `/cancelRefund`、v1.2 对齐 v1.6.8 接口、v1.1 iOS 风格改版、v1.0 员工端下线 + 统一请求层） |
 | 项目类型 | 微信小程序（原生，无框架/npm 依赖）+ 多端壳配置（iOS/Android mini-app） |
 | 后端 | pp_service（Node.js/Express，2026-12 起与本仓库合并为 monorepo，仓库根 `src/`；域名 https://pangpai-car.com） |
 | 归属 | 庞派出行 · 租车业务 |
@@ -31,7 +31,7 @@
 
 ### 1.3 当前业务范围
 - 支持城市：广州市 / 佛山市（首页 `canCity` 硬编码，v1.16 收紧，深圳已移除）。
-- 车辆列表由后端 `/getCarList` 提供（分页参数 `pageNum`，当前只取第 1 页）。
+- 车辆列表由后端 `/getCarList` 提供（分页参数 `pageNum`，当前只取第 1 页）；**v1.7.20 起支持车型分类 tab**：第 1 个「推荐」=不传 `categoryId`（全部），其余分类由 `/getCarCategories` 提供。
 - 附加服务：基础保障（必选）与升级优享保障（可选）、司机服务（可选，8 小时/天）。
 - 取送车：默认商家免费送车上门 / 上门收车。
 
@@ -214,7 +214,8 @@ staff（查询列表）→ staffOrder（详情）
 | `/tryLogin` (GET) | openid 登录（**v1.7.0 起只查不注册**：200 已注册返回 uid；**202 `needRegister:true` = 该微信尚无账号**，需走手机号注册） | app.js |
 | `/loginByPhone` (GET) | **手机号注册/登录合一**（v1.7.0 新增，入参 `code`+`openid`+`unionid`；已注册则登录、未注册则建号并绑定 openid） | login.js |
 | `/bindPhone` (GET) | 老用户补填手机号（v1.7.0 新增，`uid`+`code`；**前端暂未接入**，老用户换设备找回账号时使用） | - |
-| `/getCarList` | 分页车辆列表（`pageNum` 从 1 开始；v1.6.7 起后端按 `sort` 排序且只返回上架车，前端不二次排序；**v1.7.6 起车辆对象新增 `images`/`tags`/`config`**） | index.js |
+| `/getCarList` | 分页车辆列表（`pageNum` 从 1 开始；v1.6.7 起后端按 `sort` 排序且只返回上架车，前端不二次排序；**v1.7.6 起车辆对象新增 `images`/`tags`/`config`**；**v1.7.20 起新增选填 `categoryId` 按分类筛选，不传=全部**，车辆对象新增 `category_id`） | index.js |
+| `/getCarCategories` | **v1.7.20 新增**：车辆分类列表（无入参，`{code:0, list:[{id,name,sort}]}`，仅上架分类），首页分类 tab 数据源 | index.js |
 | `/getCarInfo` | **车辆详情 + 费用试算**（v1.7.5 新增：`carId` 必填，`uid`/`pickUpTime`/`returnTime`/`insuranceLevel`/`driver_price` 选填；返回车辆对象 + `rentDay`/`total_price`/`pay_amount`/`best_coupon`/`coupon_count`） | carDetail.js |
 | `/getDriverPrice` | 司机服务日价 | checkOut.js |
 | `/getInsurancePrice` | 两档保险日价（v1.6.18 起按车辆配置，需传 `carId`） | checkOut.js |
@@ -350,6 +351,7 @@ staff（查询列表）→ staffOrder（详情）
 
 | 日期 | 版本 | 类型 | 模块 | 说明 | 关联条目 |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-20 | v1.22 | 新增 | 首页 | 首页车辆列表上方新增车型分类 tab（`scroll-view` 横向滚动胶囊，样式对齐订单列表）：第 1 个固定「推荐」（`categoryId` 为空=全部车辆），其余由 `GET /getCarCategories` 返回并按 `sort` 顺序渲染；点 tab 调 `switchCategory` 重置为第 1 页、带对应 `categoryId` 重新拉 `/getCarList`。分类列表不依赖登录，进入页面即加载；加载失败时保留「推荐」单 tab 不影响车辆列表。验证：`index.js` node --check 通过 | docs/api-for-miniprogram.md §2.0/§2.1（后端 v1.7.20） |
 | 2026-12-14 | v1.21 | 文档 | 全文 | 需求文档与代码对齐（无代码改动）：① 支付口径统一 `pay_amount`（§四第4条此前误写 `total_price×100`、单位元；接口清单 `/getWxPay` 单位元→分、`/createOrder` 支付基准→`pay_amount`）；② `/cancelRefund` 结果补三档说明（≤24h 全额扣费档 `pay_status` 保持 1）；③ 业务范围去深圳（v1.16 已收紧）；④ 员工端残留描述清理（v1.0 已下线）；⑤ 页面数 7→9、清单补 center/coupon/carDetail；⑥ 接口清单补漏列的 `/getCarFee`、`/getCancelFee`、`/getOrderPayRecords` | - |
 | 2026-12-14 | v1.20 | 新增 | 订单详情页 | 新增「退款记录」区块：对接 `GET /getOrderPayRecords`（按 uid 校验归属），每笔退款显示单笔金额 + 状态文案（非成功态高亮），**顶部「累计退款」取 `refunded_total`，多次退款时动态累加变化**；进入详情与每次取消/退款后刷新详情都会重新拉取。金额用 `toFixed(2)` 展示 | docs/api-for-miniprogram.md §4.9 |
 | 2026-12-13 | v1.19 | 修复 | 订单详情页 | 修复 `pages/orderDetail/orderDetail.js` 中 `cancelRefund()` 外层 `request('/getCancelFee').then((data) => {...})` 回调缺少闭合 `)` 的编译错误：微信开发者工具/Babel 在 `goPay` 处报 `Unexpected token, expected "," (224:7)`，页面模块无法加载（连带 `module 'pages/orderDetail/orderDetail.js' is not defined`）。补回 `)` 后取消服务费预览/确认流程与三档扣费规则完全不变。验证：括号栈归零、`node --check` 通过、esbuild 对照（旧版报 `Expected ")" but found ":" @224:7`，修复后通过） | - |

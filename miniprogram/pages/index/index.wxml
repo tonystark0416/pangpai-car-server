@@ -52,25 +52,12 @@
 
 <!-- 首页推荐列表 -->
 <view class="car_list">
-  <!-- 选项卡tab -->
-  <!-- <view class='tab-title'>
-      <view class="{{0 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='0' data-subject='' data-type="hot">
-        <text>庞派自营</text>
-        <hr class="line-style"/>
-      </view>
-      <view class="{{1 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='1' data-subject='1' data-type="subject">
-        <text>星选商家</text>
-        <hr class="line-style"/>
-      </view>
-      <view class="{{2 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='2' data-subject='2' data-type="subject">
-        <text>热销榜</text>
-        <hr class="line-style"/>
-      </view>
-      <view class="{{3 == currentIndex ? 'title-sel-selected' : 'title-sel'}}" bindtap='titleClick' data-idx='3' data-subject='3' data-type="subject">
-        <text>低价榜</text>
-        <hr class="line-style"/>
-      </view>
-  </view> -->
+  <!-- 车型分类 tab（v1.7.20）：第一个「推荐」=全部车辆，其余按分类筛选；横向滚动胶囊 -->
+  <scroll-view class="car_cat_tabs" scroll-x="{{true}}" show-scrollbar="{{false}}" enhanced="{{true}}">
+    <view class="car_cat_item {{currentCatIdx === index ? 'car_cat_item_active' : ''}}"
+      wx:for="{{categories}}" wx:key="id"
+      bindtap="switchCategory" data-idx="{{index}}" data-id="{{item.id}}">{{item.name}}</view>
+  </scroll-view>
 
   <!-- 瀑布流：双列各自流式排列，卡片高度由图片与内容自然决定（不再等高） -->
   <view class="con_list">

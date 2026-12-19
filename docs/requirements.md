@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.19 ｜ 日期：2026-12-14 ｜ 状态：迭代中
+> 版本：v1.7.20 ｜ 日期：2026-12-20 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -299,7 +299,8 @@ uid 已就绪
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/getCarList` | GET | 车辆分页列表（每页 10 条，**v1.6.7 起仅返回上架车辆 `status=1`，按 `sort` 升序、同 sort 按 id 倒序**） |
+| `/getCarList` | GET | 车辆分页列表（每页 10 条，**v1.6.7 起仅返回上架车辆 `status=1`，按 `sort` 升序、同 sort 按 id 倒序**；**v1.7.20 新增可选 `categoryId` 按分类筛选，不传=全部/推荐 tab**） |
+| `/getCarCategories` | GET | **v1.7.20 新增**：车辆分类列表（仅上架，`sort` 升序），返回 `{code:0, list:[{id,name,sort}]}`；小程序首页 tab 第一个「推荐」为全部，其余按此列表渲染 |
 | `/getCarInfo` | GET | **v1.7.5 新增**：车辆详情。`carId` 必填；**`uid` 选填**——不传也能拿到车辆信息与参考价，**传了才计算券后价**（`pay_amount`）。取还车时间选填，都不传时按**默认 1 天**算参考价；计价一律走 `pricing.service`（唯一真源），券后价只做展示、**不锁定不核销**，实际用券仍由用户在结算页手选。**v1.7.6：车辆对象新增 `images`（轮播图数组）、`tags`（标签数组）、`config`（配置键值对）** |
 | `/checkout` | GET | 结算计价（**v1.6.12：天数按 24h 向上取整且≥1 天；金额服务端重算；校验时间先后与保险/司机白名单**；**v1.7.3：可选 `couponSn` 券码，返回 `discount_price` 优惠额与 `pay_amount` 实付**） |
 | `/getCouponList` | GET | **v1.7.3 新增**：可领取的券批次列表（`uid`），返回面额/库存/限领及当前用户 `my_received`、`can_receive` |
@@ -706,7 +707,8 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 表名 | 用途 | 字段 |
 |---|---|---|
-| `pp_car` | 租赁车辆 | id, car_name(50), image_url(200), des(100), day_price, promotion_day_price(结算计价用), create_time, update_time, **status(上下架：1上架 0下架，v1.6.7)**, **sort(排序值 1~10000 整数，越小越靠前，v1.6.7)**, **clean_price/insurance_price_l1/insurance_price_l2(费用配置，v1.6.18)**, **images(JSON 数组：详情页轮播图，最多 8 张，第 1 张为主图，v1.7.6)**, **tags(JSON 数组：车辆标签，最多 6 个，v1.7.6)**, **config(JSON 对象：配置参数键值对，最多 20 项，v1.7.6)** |
+| `pp_car` | 租赁车辆 | id, car_name(50), image_url(200), des(100), day_price, promotion_day_price(结算计价用), create_time, update_time, **status(上下架：1上架 0下架，v1.6.7)**, **sort(排序值 1~10000 整数，越小越靠前，v1.6.7)**, **clean_price/insurance_price_l1/insurance_price_l2(费用配置，v1.6.18)**, **images(JSON 数组：详情页轮播图，最多 8 张，第 1 张为主图，v1.7.6)**, **tags(JSON 数组：车辆标签，最多 6 个，v1.7.6)**, **config(JSON 对象：配置参数键值对，最多 20 项，v1.7.6)**, **category_id(车辆分类ID，关联 pp_car_category.id，NULL=未分类，v1.7.20)** |
+| `pp_car_category` | **车辆分类表**（v1.7.20） | id, **name(50，唯一键 uk_name)**, sort(排序值，越小越靠前，即小程序 tab 顺序), status(1上架 0下架，仅上架在小程序展示), create_time, update_time；初始种子 5 条：跑车 / SUV / 轿车 / MPV / 豪华轿车 |
 | `pp_order` | 租车订单 | 全部 23 字段均已加中文注释（v1.6.6）：id=订单ID, order_sn=订单号（PP+yyyyMMddHHmmss）, uid=下单用户ID（adp_user.id）, contact_phone=联系电话, car_id=车辆ID（pp_car.id）, rent_day=租车天数（**varchar(5)**）, rent_day_price=车辆日租金单价, rent_total_price=车辆租金合计, server_day_price=保险费单价（每天）, server_total_price=保险费合计, driver_price=司机服务费单价（每天）, driver_total_price=司机服务费合计, **clean_price=整备费快照（v1.6.18 新增，v1.6.19 调整至司机合计之后、总价之前）**, total_price=订单总价（**原价；v1.7.3 起实付另看 pay_amount**）, **coupon_id=优惠券批次号（v1.7.3）**, **coupon_sn=优惠券码（v1.7.3）**, **discount_price=优惠金额（v1.7.3）**, **pay_amount=实付金额=total_price-discount_price（v1.7.3，支付核验与退款以此为准；历史订单已回填为 total_price）**, **pay_status=支付状态 0待支付 1已支付 2已退款 3支付失败（v1.5.0）**, **transaction_id=微信支付单号**, **pay_time=支付时间**, **order_status=履约状态 0待取车 1已取车 2已还车 3已完成 4已取消（v1.5.0）**, create_time=创建时间, update_time=更新时间, pickup_address=取车地址(100), return_address=还车地址(100), pickup_time=取车时间（**varchar(50)，毫秒时间戳字符串**）, return_time=还车时间, **cancel_fee=平台服务费（v1.7.15，NULL未收取/0免费取消/>0已收）**, **cancel_time=取消时间（v1.7.15）** |
 | `pp_user` | 庞派用户（v1.6.15 从 `adp_user` 迁出，保留原主键） | id, biz_code(11), username(20), password(255), nickname(50), avatar(255), **phone(20)（v1.7.0 起为账号唯一标识，唯一索引 `uk_phone`）**, create_time, update_time |
 | `pp_user_auth` | 用户授权表（一个小程序一行） | id, user_id(关联 pp_user.id), biz_code(11), app_id(32)（预留）, openid(50), unionid(50)（待开放平台关联后启用）, create_time, update_time；唯一键 `uk_biz_openid(biz_code, openid)`，另有 idx_user / idx_unionid |
@@ -776,6 +778,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.20 | 2026-12-20 | **车辆分类筛选（后台维护 + C 端首页 tab）**：① 新增 `pp_car_category` 分类表 + `pp_car.category_id` 字段（单分类），幂等迁移脚本 `scripts/migrate_car_category.js`（含 pp_car 备份、seed 5 条初始分类：跑车/SUV/轿车/MPV/豪华轿车）。② 后台新增「车辆分类」菜单（`CarCategories.vue` CRUD，路由 `/car-categories`），车辆新建/编辑可选分类、列表可筛选并按分类展示，`saveSort` 整行提交带上 category_id 避免清空。③ C 端新增 `GET /getCarCategories`（仅上架分类，code:0）、`GET /getCarList` 新增可选 `categoryId`（不传=推荐全部）。④ 小程序首页加分类 tab 胶囊横向滚动，第一个「推荐」=全部，其余按分类拉第 1 页（`switchCategory` 重置分页）。实测：routes 冒烟通过、admin-web build 通过（CarCategories 独立 chunk）、小程序 `index.js` node --check 通过；分类表/字段迁移脚本已编写但**未执行**（本地 .env 直连生产库，待用户在服务器执行） | 涉及 C 端接口，`api-for-miniprogram.md` 已同步；小程序代码随本次一并改动 |
 | v1.7.19 | 2026-12-14 | **全项目文档对齐代码 + 清理冗余文档**（纯文档改动，不动业务代码/数据）：① `requirements.md` 修正过时正文——计价公式段改为指向 `pricing.service.js` 真源（原写小数 rentDay/整备费硬编码1元/保险公式全错）、回调核验 `total_price×100`→`pay_amount`、退款单号固定→`R+订单号+N`、退券→一律不退券、删除"支付状态字段尚未建立"backlog、后台表名 `adp_*`→`pp_*`、侧边栏/视图清单补支付管理与用户CRM、接口表补 `/getOrderPayRecords` 并去重 `/getOrderList`、`refund_fee=0` 会全额退的资金警示、对账列表接口 `GET /reconcile`。② `api-for-miniprogram.md` 版本头 v1.7.7→v1.7.18、联调清单 `needPhone`→`needRegister`。③ `ai-context.md` 退款单号/退券/PM2 清单（2→4 应用）对齐。④ 小程序 `requirements.md` 修支付口径 `total_price`→`pay_amount`（含 totalFee 单位分、全额扣费档 pay_status 保持1）、业务范围去深圳、员工端残留、页面数 7→9、补 3 个漏列接口。⑤ **文档瘦身**：`.codebuddy/rules/pangpai-car-docs/RULE.mdc` 三条硬约定（目录锚点勿手改/Change Log 写法/章节号查重）并入 `AGENTS.md` §6 后删除该文件；core RULE.mdc 与 requirements.md 的相关引用同步更新；清理 3 处已删除的 `prompt-for-miniprogram-agent.md` 悬空引用（Change Log 历史记录保留）。全仓 grep 复查过时关键词仅存于历史 Change Log 条目 | 7 份文档净减为 6 份；不改接口、不动代码 |
 | v1.7.18 | 2026-12-14 | **后台详情补整备费 + 小程序订单详情新增退款记录**：① 后台订单详情抽屉费用区补「整备费」一行（`admin-web/src/views/Orders.vue`，后端 `getOrderDetail` 的 `SELECT *` 已含 `clean_price`，纯前端改动）。② 新增 C 端接口 `GET /getOrderPayRecords?orderSn=&uid=`——按 uid 校验订单归属（越权 403），复用 `payModel.listByOrderSn` 只返回退款流水的白名单字段（金额/状态/来源/时间，不吐 raw 与微信单号），时间统一东八区格式；返回 `refunds[]`（最新在前）+ `refunded_total`（仅 SUCCESS 累加）。③ 小程序订单详情新增「退款记录」区块：每笔显示单笔金额+状态（非成功态高亮），顶部「累计退款」随多次退款动态累加；进入详情与每次退款后刷新都重新拉取。实测：正确 uid 返回 2 笔退款各 124.50 + 累计 249、越权 403、缺参 400；接口文档 §4.9 与两份 Change Log 已同步 | 小程序基线 v1.20；接口文档已更新 |
 | v1.7.18 | 2026-12-14 | **修复补退服务费两处问题（订单 PP20261214000042 实测暴露）**：① **退款流水被覆盖**——旧唯一键 `uk_pay(record_type,out_trade_no)` 让同订单第 2 笔退款命中唯一键被 `ON DUPLICATE KEY UPDATE` 覆盖，本地只剩首笔（支付管理看不到补退、`getRefundedTotal` 少算、`refundSeq` 恒为 2 致下次补退与微信撞号）；修复为退款流水 `out_trade_no=NULL`（订单号仍存 `order_sn`），退款幂等交给 `uk_refund_no`，配套幂等迁移 `scripts/migrate_refund_dedup.js`。② **服务费未冲减**——v1.7.16 原设计 `cancel_fee` 保持原值，客服补退后仍显示原金额；改为按补退额冲减（`GREATEST(0,原值-补退额)`，`cancel_time` 不变），`refundOrder` 新增 `deductCancelFee` 开关仅管理端补退（`pay_status=2`）传，C 端首退/后台全额退款不冲减。③ 一次性修复脚本 `scripts/fix_refund_records.js`（dry-run 默认、`--apply` 写入，从微信 refundQuery 补录缺失流水 + 按「实付-微信退款合计」校正 cancel_fee，幂等）。实测：该单微信 2 笔退款各 124.50，本地补录后 3 条流水（1 支付+2 退款）、`cancel_fee` 124.50→0，重跑无变化；8 条历史退款流水迁移后 out_trade_no 全 NULL；routes 冒烟、esbuild 语法、admin-web build 全通过 | 涉及生产库写操作（已执行）；不涉及 C 端接口，接口文档无需变更 |

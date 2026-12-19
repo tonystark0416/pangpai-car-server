@@ -13,15 +13,24 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * 车辆分页列表
  */
 async function getCarList(req, res) {
-  const { pageNum } = req.query;
+  const { pageNum, categoryId } = req.query;
   if (!pageNum) {
     return res.status(400).send('参数错误');
   }
-  const data = await car.getCarList(pageNum);
+  const data = await car.getCarList(pageNum, categoryId);
   // v1.7.6：补上归一化后的 images / tags / config（列表也带，便于卡片展示标签）
   const list = Array.isArray(data) ? data.map(carService.decorateCar) : data;
   const result = { code: 0, list };
   res.json(result);
+}
+
+/**
+ * 车辆分类列表（v1.7.20，小程序首页 tab）
+ * 响应沿用 /getCarList 的 code:0 风格，只返回上架分类
+ */
+async function getCategoryList(req, res) {
+  const list = await car.getCategoryList();
+  res.json({ code: 0, list });
 }
 
 /**
@@ -126,4 +135,5 @@ async function getCarInfo(req, res) {
 module.exports = {
   getCarList,
   getCarInfo,
+  getCategoryList,
 };

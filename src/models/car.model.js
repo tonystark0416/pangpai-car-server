@@ -9,7 +9,7 @@ const MySQL = require('../utils/mysql.js');
  * @param {int} pageNumber
  * @returns
  */
-async function getCarList(pageNumber) {
+async function getCarList(pageNumber, categoryId) {
     if (pageNumber == 0) {
         console.log('页码不能为0');
         return -1;
@@ -17,12 +17,32 @@ async function getCarList(pageNumber) {
     const db = new MySQL();
     const pageSize = 10; // 每页显示的记录数
     const offset = (pageNumber - 1) * pageSize; // 计算偏移量
-    const sql_getCarList = "select * from pp_car where status = 1 order by sort asc, id desc limit ?,?";
+    // v1.7.20：可选按分类筛选；categoryId 为空时返回全部（推荐 tab）
+    const hasCategory = categoryId !== undefined && categoryId !== null && categoryId !== '' && categoryId !== 0 && categoryId !== '0';
+    const where = hasCategory ? 'status = 1 and category_id = ?' : 'status = 1';
+    const params = hasCategory ? [Number(categoryId), offset, pageSize] : [offset, pageSize];
+    const sql_getCarList = `select * from pp_car where ${where} order by sort asc, id desc limit ?,?`;
     try {
-        const result = await db.query(sql_getCarList, [offset, pageSize]);
+        const result = await db.query(sql_getCarList, params);
         return result;
     } catch (error) {
         console.error(error);
+    } finally {
+        db.close();
+    }
+}
+
+/**
+ * 获取上架分类列表（小程序首页 tab）
+ * @returns 分类数组 [{id, name, sort}]
+ */
+async function getCategoryList() {
+    const db = new MySQL();
+    try {
+        return await db.query('select id, name, sort from pp_car_category where status = 1 order by sort asc, id asc');
+    } catch (error) {
+        console.error(error);
+        return [];
     } finally {
         db.close();
     }
@@ -52,4 +72,5 @@ async function getCarInfo(carId) {
 module.exports = {
     getCarList,
     getCarInfo,
+    getCategoryList,
 };

@@ -5,8 +5,8 @@ const adminModel = require('../../models/admin.model');
 const carService = require('../../services/car.service');
 
 async function list(req, res) {
-  const { page, pageSize, keyword, status } = req.query;
-  const data = await adminModel.getCarList({ page, pageSize, keyword, status });
+  const { page, pageSize, keyword, status, categoryId } = req.query;
+  const data = await adminModel.getCarList({ page, pageSize, keyword, status, categoryId });
   // v1.7.6：列表也返回归一化后的轮播图/标签/配置，避免前端拿到 null 还要自己兜底
   data.list = (data.list || []).map(carService.decorateCar);
   res.json({ code: 0, data });
@@ -57,6 +57,13 @@ function validate(car) {
     const sort = Number(car.sort);
     if (!Number.isInteger(sort) || sort < 1 || sort > 10000) {
       return '排序值必须为 1~10000 之间的整数';
+    }
+  }
+  // v1.7.20：分类 ID 可为空（未分类），传了必须是正整数
+  if (car.category_id !== undefined && car.category_id !== null && car.category_id !== '') {
+    const cid = Number(car.category_id);
+    if (!Number.isInteger(cid) || cid < 1) {
+      return '分类 ID 必须为正整数';
     }
   }
   return null;

@@ -12,6 +12,7 @@ const coupon = require('../../controllers/admin/coupon.controller');
 const pay = require('../../controllers/admin/pay.controller');
 const crm = require('../../controllers/admin/crm.controller');
 const upload = require('../../controllers/admin/upload.controller');
+const carCategory = require('../../controllers/admin/carCategory.controller');
 const { uploadCarImage } = require('../../middlewares/carUpload');
 
 const router = express.Router();
@@ -37,6 +38,12 @@ router.post('/cars', asyncHandler(car.create));
 router.put('/cars/:id', asyncHandler(car.update));
 router.put('/cars/:id/status', asyncHandler(car.updateStatus));
 router.delete('/cars/:id', asyncHandler(car.remove));
+
+// 车辆分类管理（v1.7.20）
+router.get('/car-categories', asyncHandler(carCategory.list));
+router.post('/car-categories', asyncHandler(carCategory.create));
+router.put('/car-categories/:id', asyncHandler(carCategory.update));
+router.delete('/car-categories/:id', asyncHandler(carCategory.remove));
 
 // 图片上传（v1.7.4：车辆图片 -> uploads/car_img）
 router.post('/upload/car-image', uploadCarImage, asyncHandler(upload.uploadCarImage));

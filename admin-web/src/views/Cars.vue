@@ -7,6 +7,9 @@
           <el-option label="上架" :value="1" />
           <el-option label="下架" :value="0" />
         </el-select>
+        <el-select v-model="query.categoryId" clearable placeholder="全部分类" style="width: 130px">
+          <el-option v-for="c in categoryOptions" :key="c.id" :label="c.name" :value="c.id" />
+        </el-select>
         <el-button type="primary" @click="load">查询</el-button>
         <el-button type="success" @click="openForm()">新增车辆</el-button>
       </div>
@@ -20,6 +23,12 @@
           </template>
         </el-table-column>
         <el-table-column prop="car_name" label="车名" min-width="140" />
+        <el-table-column label="分类" width="110">
+          <template #default="{ row }">
+            <el-tag v-if="row.category_name" size="small" type="warning">{{ row.category_name }}</el-tag>
+            <span v-else class="sub-fee">未分类</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="des" label="描述" min-width="140" />
         <el-table-column label="日租金" width="100">
           <template #default="{ row }">￥{{ row.day_price }}</template>
@@ -70,6 +79,12 @@
       <el-form :model="form" label-width="90px">
         <el-form-item label="车名" required>
           <el-input v-model="form.car_name" maxlength="50" />
+        </el-form-item>
+        <el-form-item label="车辆分类">
+          <el-select v-model="form.category_id" clearable placeholder="请选择分类" style="width: 100%">
+            <el-option v-for="c in categoryOptions" :key="c.id" :label="c.name" :value="c.id" />
+          </el-select>
+          <div class="tip">分类用于小程序首页按车型筛选，可不选（未分类）</div>
         </el-form-item>
         <el-form-item label="车辆图片" required>
           <div class="upload-row">
@@ -167,12 +182,14 @@ const saving = ref(false);
 const uploading = ref(false);
 const rows = ref([]);
 const total = ref(0);
-const query = reactive({ page: 1, pageSize: 10, keyword: '', status: '' });
+const query = reactive({ page: 1, pageSize: 10, keyword: '', status: '', categoryId: '' });
+const categoryOptions = ref([]);
 
 const formVisible = ref(false);
 const form = reactive({
   id: null,
   car_name: '',
+  category_id: null,
   image_url: '',
   des: '',
   day_price: 0,
@@ -305,11 +322,22 @@ async function load() {
   }
 }
 
+/** 加载分类下拉选项（含上架/下架全部，便于编辑历史车辆） */
+async function loadCategories() {
+  try {
+    const data = await api.get('/car-categories');
+    categoryOptions.value = data.list;
+  } catch (e) {
+    /* 失败提示由 api 拦截器统一处理 */
+  }
+}
+
 function openForm(row) {
   if (row) {
     Object.assign(form, {
       id: row.id,
       car_name: row.car_name,
+      category_id: row.category_id ? Number(row.category_id) : null,
       image_url: row.image_url,
       des: row.des || '',
       day_price: Number(row.day_price),
@@ -330,6 +358,7 @@ function openForm(row) {
     Object.assign(form, {
       id: null,
       car_name: '',
+      category_id: null,
       image_url: '',
       des: '',
       day_price: 0,
@@ -365,6 +394,7 @@ async function saveSort(row) {
   try {
     await api.put(`/cars/${row.id}`, {
       car_name: row.car_name,
+      category_id: row.category_id ? Number(row.category_id) : null,
       image_url: row.image_url,
       des: row.des || '',
       day_price: Number(row.day_price),
@@ -412,7 +442,10 @@ async function remove(row) {
   load();
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  loadCategories();
+});
 </script>
 
 <style scoped>

@@ -19,6 +19,12 @@ Page({
     pickup_address:"请选择您的取车地址",
     return_address:"请选择您的还车地址",
     recCarList:[],
+    carColLeft:[],  //瀑布流左列（v1.7.20 显式声明，避免首次 setData 前未定义）
+    carColRight:[], //瀑布流右列
+    // v1.7.20：车型分类 tab。第 1 个「推荐」id 为空=全部车辆，其余来自 /getCarCategories
+    categories:[{ id: '', name: '推荐' }],
+    currentCatIdx:0,
+    currentCatId:'', //当前分类 id，'' 表示推荐（全部）
     begin_time_txt:'选择取车时间',  //传给组件
     end_time_txt:'选择还车时间',  //传给组件
     quche_sourceTime:'',  //传给组件
@@ -264,12 +270,40 @@ Page({
     })
   },
 
-  //获取推荐汽车列表，页面加载调用
-  getRecommendCarList:function (pageNum) {
+  // v1.7.20：加载分类列表，拼上「推荐」作为第一个 tab
+  loadCategories:function () {
+    request({
+      url: '/getCarCategories'
+    }).then((data) => {
+      // 成功返回 {code:0, list:[{id,name,sort}]}；失败或非数组时只保留「推荐」
+      const list = (data && Array.isArray(data.list)) ? data.list : [];
+      const tabs = [{ id: '', name: '推荐' }].concat(list.map((c) => ({ id: c.id, name: c.name })));
+      this.setData({ categories: tabs });
+    }).catch(() => {
+      // 分类加载失败不影响车辆列表：保留默认「推荐」tab
+    });
+  },
+
+  // v1.7.20：切换分类 tab，重置为第 1 页并重新拉取
+  switchCategory:function (e) {
+    const { idx, id } = e.currentTarget.dataset;
+    const index = Number(idx);
+    if (index === this.data.currentCatIdx) {
+      return;
+    }
+    this.setData({ currentCatIdx: index, currentCatId: id || '' });
+    // 切 tab 时无需等待 openid（车辆列表不依赖登录），直接按分类拉第 1 页
+    this.getRecommendCarList(1, id || '');
+  },
+
+  //获取推荐汽车列表，页面加载调用；categoryId 为空表示全部（推荐 tab）
+  getRecommendCarList:function (pageNum, categoryId) {
     request({
       url: '/getCarList',
       data:{
-        pageNum:pageNum
+        pageNum:pageNum,
+        // 推荐 tab 不传 categoryId，后端返回全部上架车辆
+        ...(categoryId ? { categoryId: categoryId } : {})
       }
     }).then((data) => {
       console.log(data)
@@ -323,10 +357,13 @@ Page({
       date2: new Date(Date.parse(new Date())+ 60*60*1000*8).toISOString().substring(0,10) //当前日期
     })
 
+    // v1.7.20：分类 tab 不依赖登录，进入页面即加载
+    this.loadCategories();
+
     if (app.globalData.openid){
       console.log('allreadyset')
       this.getRecommendCarList(1);
-      
+
     }else{
       app.checkLoginReadyCallback = (res) => {
         console.log(res)

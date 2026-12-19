@@ -97,28 +97,32 @@ async function getUserDetail(id) {
 
 /* ================= 车辆管理 ================= */
 
-async function getCarList({ page = 1, pageSize = 10, keyword = '', status }) {
+async function getCarList({ page = 1, pageSize = 10, keyword = '', status, categoryId }) {
   const { offset, pageSize: size } = pageParams(page, pageSize);
   const db = new MySQL();
   const conditions = [];
   const params = [];
   if (keyword) {
-    conditions.push('(car_name LIKE ? OR des LIKE ?)');
+    conditions.push('(c.car_name LIKE ? OR c.des LIKE ?)');
     params.push(`%${keyword}%`, `%${keyword}%`);
   }
   if (status !== undefined && status !== '' && status !== null) {
-    conditions.push('status = ?');
+    conditions.push('c.status = ?');
     params.push(Number(status));
+  }
+  if (categoryId !== undefined && categoryId !== '' && categoryId !== null) {
+    conditions.push('c.category_id = ?');
+    params.push(Number(categoryId));
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   try {
-    // 管理端按 sort 升序展示，便于对照小程序端顺序调整
-    const rows = await db.query(`SELECT * FROM pp_car ${where} ORDER BY sort ASC, id DESC LIMIT ?, ?`, [
+    // 管理端按 sort 升序展示，便于对照小程序端顺序调整；v1.7.20 补分类名称
+    const rows = await db.query(`SELECT c.*, cat.name AS category_name FROM pp_car c LEFT JOIN pp_car_category cat ON c.category_id = cat.id ${where} ORDER BY c.sort ASC, c.id DESC LIMIT ?, ?`, [
       ...params,
       offset,
       size,
     ]);
-    const [{ total }] = await db.query(`SELECT COUNT(*) AS total FROM pp_car ${where}`, params);
+    const [{ total }] = await db.query(`SELECT COUNT(*) AS total FROM pp_car c ${where}`, params);
     return { list: rows, total };
   } finally {
     db.close();
@@ -136,13 +140,20 @@ function jsonValue(v) {
   return null;
 }
 
-async function createCar({ car_name, image_url, des, day_price, promotion_day_price, status, sort, clean_price, insurance_price_l1, insurance_price_l2, images, tags, config }) {
+/** v1.7.20：分类 ID 归一化，空值存 NULL */
+function categoryIdValue(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+async function createCar({ car_name, image_url, des, day_price, promotion_day_price, status, sort, clean_price, insurance_price_l1, insurance_price_l2, images, tags, config, category_id }) {
   const db = new MySQL();
   try {
     const res = await db.query(
       `INSERT INTO pp_car (car_name, image_url, des, day_price, promotion_day_price, status, sort,
-        clean_price, insurance_price_l1, insurance_price_l2, images, tags, config)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        clean_price, insurance_price_l1, insurance_price_l2, images, tags, config, category_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         car_name,
         image_url,
@@ -159,6 +170,8 @@ async function createCar({ car_name, image_url, des, day_price, promotion_day_pr
         jsonValue(images),
         jsonValue(tags),
         jsonValue(config),
+        // v1.7.20：车辆分类
+        categoryIdValue(category_id),
       ]
     );
     return res.insertId;
@@ -202,6 +215,7 @@ async function updateCar(id, car = {}) {
     // v1.7.6：详情页三个 JSON 列**动态更新**——只更新 payload 里显式传了的字段。
     // 原因：列表页「排序值即时保存」等整行提交场景不会带这三个字段，
     // 若一并 SET 会把运营已录入的轮播图/标签/配置清空。
+    // v1.7.20：category_id 同样纳入动态更新，避免整行保存排序时把分类清空。
     const sets = [];
     const vals = [];
     ['images', 'tags', 'config'].forEach((f) => {
@@ -210,6 +224,10 @@ async function updateCar(id, car = {}) {
         vals.push(jsonValue(car[f]));
       }
     });
+    if (Object.prototype.hasOwnProperty.call(car, 'category_id')) {
+      sets.push('category_id = ?');
+      vals.push(categoryIdValue(car.category_id));
+    }
     if (sets.length) {
       await db.query(`UPDATE pp_car SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
     }
