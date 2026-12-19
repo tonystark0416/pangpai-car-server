@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.18 ｜ 日期：2026-12-14 ｜ 状态：迭代中
+> 版本：v1.7.19 ｜ 日期：2026-12-14 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -12,7 +12,6 @@
 |---|---|---|
 | `docs/requirements.md`（本文） | 项目负责人、**后端迭代** | 需求背景、业务与技术规则、目录结构、表结构、部署流程、已知问题、版本 Change Log |
 | `docs/api-for-miniprogram.md` | **小程序前端开发** | 全部 C 端接口的入参/响应/枚举/错误码、调用先后顺序、联调自测清单、接口 Change Log |
-| `docs/prompt-for-miniprogram-agent.md` | 项目负责人（派活时） | 交付给小程序开发 agent 的 **prompt 模板**（含金额口径、优惠券流程、手机号必填等硬约束），填占位符后直接用 |
 
 > **分工**：本文回答「**为什么这么做、规则是什么**」；接口文档回答「**具体怎么调**」。
 > **联动约定**：任何改动只要涉及 C 端接口，两处都要更新，且必须在接口文档的 Change Log 登记。
@@ -72,7 +71,7 @@ pangpai-car/
 ├── ecosystem.config.cjs         # PM2 配置（主服务 pangpaicar + token 任务 pangpai-token）
 ├── pangpaicar_start.sh          # 服务器启动脚本
 ├── AGENTS.md                    # **AI 协作契约与项目理解入口**（CodeBuddy / Cursor / Claude Code / Codex 通用，随仓库走，换账号不丢）
-├── .codebuddy/rules/            # CodeBuddy 项目规则（各 `RULE.mdc`，入库共享）：红线约束 / 文档工作流
+├── .codebuddy/rules/            # CodeBuddy 项目规则（入库共享）：仅 pangpai-car-core 常驻红线
 ├── docs/
 │   ├── requirements.md          # 本需求文档（唯一需求与迭代追踪文档）
 │   ├── ai-context.md            # **AI 深度技术上下文**：链路实现细节、SQL、易错点明细（供 Agent 开工前通读）
@@ -97,10 +96,10 @@ pangpai-car/
 │   └── src/
 │       ├── api/index.js         # axios 实例（自动带 admin_token）
 │       ├── router/index.js      # 路由 + 登录守卫
-│       ├── layout/AdminLayout.vue  # 侧边栏（概览/订单/车辆/优惠券/用户）
+│       ├── layout/AdminLayout.vue  # 侧边栏（概览/订单/车辆/优惠券/用户/支付管理/用户CRM）
 │       ├── utils/format.js      # formatDateTime（东八区）
 │       ├── constants.js
-│       └── views/               # Login / Dashboard / Orders / Cars / Coupons / CouponRecords / Users
+│       └── views/               # Login / Dashboard / Orders / Cars / Coupons / CouponRecords / PayRecords / Users / UserCrm
 └── src/
     ├── config/index.js          # 统一配置中心（读 .env）
     ├── routes/                  # 路由层（薄层，只做挂载）
@@ -177,7 +176,7 @@ node scripts/sort_changelog.js        # Change Log 按版本号重排（默认�
 | 文件 | 谁会读 | 内容 |
 |---|---|---|
 | `AGENTS.md`（根目录） | **任何 AI Agent / 新会话** | 协作契约：红线规则（不自动 commit/push、迭代必须更文档）、项目速查、目录地图、编码约定、已知坑清单。CodeBuddy 在无 `CODEBUDDY.md` 时自动加载全文；Cursor / Claude Code / Codex 同样识别该文件 |
-| `.codebuddy/rules/*/RULE.mdc` | CodeBuddy | 结构化项目规则（frontmatter：`description` / `alwaysApply` / `enabled`）。`pangpai-car-core` 常驻加载，`pangpai-car-docs` 按需加载 |
+| `.codebuddy/rules/pangpai-car-core/RULE.mdc` | CodeBuddy | 结构化常驻红线（frontmatter `alwaysApply:true`）。原 `pangpai-car-docs/RULE.mdc`（文档收尾工作流）于 v1.7.19 并入 `AGENTS.md` §6 后删除 |
 | `docs/ai-context.md` | 要动手改代码的 Agent | 深度技术上下文：各链路实现细节、关键 SQL、枚举、基础设施、缺陷明细 |
 
 > **背景**：项目约定此前只存在于 AI 的账号记忆里，更换 CodeBuddy 账号后会整体丢失（2026-10-31 实测发生了「不知道不能自动 commit、不知道要同步文档」的情况）。这三份文件**入库随项目走**，是当前唯一可靠的载体。
@@ -310,19 +309,18 @@ uid 已就绪
 | `/getCarFee` | GET | **v1.6.18 新增**：一次返回车辆的 `clean_price`（整备费，一次性）+ `insurancePrice_l1/l2`（保险日单价） |
 | `/getDriverPrice` | GET | 司机服务报价（当前硬编码 400 元/天） |
 | `/createOrder` | POST | 创建订单，body 为 `{checkOutArray: {...结算结果}}`，缺参返回 400（**v1.6.12：金额取服务端重算结果，不采信前端传价**；**v1.7.1：`contact_phone` 为结算页手填值，服务端不做账号手机号兜底**；**v1.7.3：`checkOutArray.coupon_sn` 携带券码时校验并核销，落库 `discount_price`/`pay_amount`；`contact_phone` **必填且必须为 11 位手机号，不合规则拒绝提交订单**） |
-| `/getOrderList` | GET | 按 uid 分页查询订单 |
-| `/getOrderDetail` | GET | 按 orderSn + uid 查订单详情（含车辆信息、格式化时间） |
 | `/getOrderList` | GET | 分页查订单列表：`uid` + `pageNumber`；**v1.6.17 新增可选筛选** `pay_status` / `order_status`（支持逗号分隔多值、非法值忽略，不传等同旧行为），响应新增可选字段 `total`/`page`/`pageSize` |
+| `/getOrderDetail` | GET | 按 orderSn + uid 查订单详情（含车辆信息、格式化时间） |
+| `/getOrderPayRecords` | GET | **v1.7.18 新增**：按 orderSn + uid 查退款记录（按 uid 校验归属），返回 `refunds[]`（每笔金额/状态/来源/时间，最新在前）与 `refunded_total`（累计成功退款）。详见接口文档 §4.9 |
 
-**计价公式**（`src/controllers/checkout.controller.js` 的 `checkout`，入参 `uid/contact_phone/carId/pickUpTime/returnTime/pickUpAddress/returnAddress/insurancePrice/driver_price`）：
+**计价公式**（唯一真源 `src/services/pricing.service.js`，`checkout`/`createOrder`/`getCarInfo` 全部复用，禁止别处重算）：
 
-- `rentDay = (returnTime - pickUpTime) / 86400000`
-- 租金 = `promotion_day_price × rentDay`
-- 整备费 = 1 元（硬编码）
-- 保险费 = `insurancePrice × rentDay`
+- `rentDay = max(1, ceil((returnTime - pickUpTime) / 86400000))`——24h 向上取整且至少 1 天（v1.6.12）
+- 租金 = `promotion_day_price || day_price` × `rentDay`
+- 整备费 = **车辆 `clean_price`，一次性、不乘天数**（v1.6.18，默认 50 元；老订单历史回填为 1 元）
+- 保险费 = 车辆 `insurance_price_l1/l2`（按档位）× `rentDay`（v1.6.18 改按车辆配置，不再用前端传的 `insurancePrice`）
 - 司机服务费 = `driver_price × rentDay`
-- 上门取/送车费 = 0（预留）
-- `total_price` = 以上各项之和
+- 先算原价 `total_price`，再用券抵扣得 `pay_amount = total_price - discount_price`（v1.7.3）
 
 **订单联系电话 `contact_phone`（v1.7.1 明确口径；**v1.7.3 起改为必填强校验**）**
 
@@ -387,7 +385,7 @@ uid 已就绪
 | **金额门槛（v1.7.3 补充规则）** | **订单金额必须大于券面额**才可用；订单金额 ≤ 券面额时该券**不可用**（券包里置灰、结算与下单均拒绝）。既避免 0 元订单，也避免「抵扣后倒找钱」的歧义 |
 | 有效期 | 必须在 `use_start_time ~ use_end_time` 内，过期不可使用 |
 | 废弃连带 | 后台废弃批次时，该批次下用户**已领未用**的券一并作废（`status=2`） |
-| 退款 | 订单退款成功后券**退回账户可再次使用**；券有效期已过则不退回（避免留下用不了的脏券） |
+| 退款 | **所有取消/退款一律不退优惠券**（v1.7.15 用户决策，v1.7.3 的退券逻辑已移除）；券保持已使用状态，不因退款恢复 |
 | 限用 | 每人可用 `use_per_limit` 张（字段已落地，本期未做跨单累计校验） |
 
 **金额口径（关键）**：
@@ -434,7 +432,7 @@ total_price                                     // 保持原价不变，GMV/报�
 | 管理后台 `POST /admin-api/orders/:id/refund` | **不校验**（按需求，后台可强制退款） | 可选 `refund_fee`（元，缺省全额）与 `refund_desc` |
 | 小程序 `POST /cancelRefund` | **严格校验**：订单归属该 uid 且 `pay_status=1`（已支付）且 `order_status=0`（待取车） | 已取车后只能联系后台处理 |
 
-两端共用 `src/services/refund.service.js` 的 `refundOrder()`：调微信 `secapi/pay/refund`（需 p12 证书双向认证）→ 微信返回 `SUCCESS` 后才由 `order.model.markOrderRefunded` 落库 `pay_status=2`（已退款）+ `order_status=4`（已取消）；**微信侧退款失败时绝不改订单状态**。退款单号固定为 `R+订单号`，重复提交便于幂等。
+两端共用 `src/services/refund.service.js` 的 `refundOrder()`：调微信 `secapi/pay/refund`（需 p12 证书双向认证）→ 微信返回 `SUCCESS` 后才由 `order.model.markOrderRefunded` 落库 `pay_status=2`（已退款）+ `order_status=4`（已取消）；**微信侧退款失败时绝不改订单状态**。退款单号第 1 笔为 `R+订单号`，同订单第 N 笔为 `R+订单号+N`（v1.7.16 起支持多次退款，固定单号会撞号被微信拒）；幂等由唯一键保证。
 
 #### 订单取消服务费（v1.7.15）
 
@@ -489,7 +487,7 @@ total_price                                     // 保持原价不变，GMV/报�
 > ```
 > 转换后无需改代码/环境变量（默认路径即生效），只需 `pm2 restart pangpaicar`。pem 含私钥，**不要提交进 git**（`src/data/` 已在 `.gitignore` 中）。
 
-**回调处理流程（v1.5.0 起闭环）**：验签 → 订单存在性核验 → **金额核验**（回调 total_fee vs 订单 total_price×100）→ **落库**（`pay_status=1`、`transaction_id`、`pay_time`，`WHERE pay_status=0` 保证幂等）→ 写支付流水（v1.7.9）→ 企业微信通知员工 → 应答 SUCCESS。验签失败/订单不存在/金额不一致/DB 异常应答 FAIL（微信按 15s/1m/…策略重推）；重复通知幂等跳落后仍应答 SUCCESS。
+**回调处理流程（v1.5.0 起闭环）**：验签 → 订单存在性核验 → **金额核验**（回调 total_fee vs 订单 **`pay_amount ?? total_price`** ×100，实付口径；有券订单按 `total_price` 核验会拒付）→ **落库**（`pay_status=1`、`transaction_id`、`pay_time`，`WHERE pay_status=0` 保证幂等）→ 写支付流水（v1.7.9）→ 企业微信通知员工 → 应答 SUCCESS。验签失败/订单不存在/金额不一致/DB 异常应答 FAIL（微信按 15s/1m/…策略重推）；重复通知幂等跳落后仍应答 SUCCESS。
 
 #### 支付流水与后台支付管理（v1.7.9）
 
@@ -553,7 +551,7 @@ total_price                                     // 保持原价不变，GMV/报�
 
 **结果落库**：`pp_pay_reconcile` 一天一行（`uk_bill_date` 幂等，重复对账覆盖），`diff_detail`(JSON) 存差异明细、`summary`(JSON) 存微信账单汇总行——结论可复现。有差异发企微通知（小程序通知消息通道）。
 
-**后台**：「支付管理 → 每日对账」标签页：结果列表（微信/本地笔数金额、差异、补录数）+ 手动对账任意历史日期（`POST /reconcile/run`，**当天及未来直接拒绝**——账单没生成）+ 差异明细弹窗 + 一键重新对账。
+**后台**：「支付管理 → 每日对账」标签页：结果列表（`GET /admin-api/reconcile`，分页查历史对账结果）+ 手动对账任意历史日期（`POST /admin-api/reconcile/run`，**当天及未来直接拒绝**——账单没生成）+ 差异明细弹窗 + 一键重新对账。结果列表展示微信/本地笔数金额、差异、补录数。
 
 **对账流水（circular）风险说明**：本地流水写入依赖回调/兜底/对账三方，对账以**微信账单**为真源，不会因为本地漏了而永远对不上——漏了就补，这正是设计目的。
 
@@ -591,11 +589,11 @@ total_price                                     // 保持原价不变，GMV/报�
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/admin-api/auth/login` | POST | 管理员登录（`adp_admin_user` 表，bcrypt 校验），返回 JWT；同时更新 `last_login_at` |
+| `/admin-api/auth/login` | POST | 管理员登录（`pp_admin_user` 表，bcrypt 校验），返回 JWT；同时更新 `last_login_at` |
 | `/admin-api/auth/profile` | GET | 当前管理员信息 |
 | `/admin-api/dashboard/stats` | GET | 概览统计（用户/车辆/订单总数、已支付数、今日订单数/支付数；**v1.7.3 金额拆三口径**：`paidTodayAmount` 订单原价 GMV、`paidTodayDiscount` 优惠券抵扣、`paidTodayRealAmount` 实收金额）。`recent7Days` 每日与 summary 同样给出 `totalAmount`/`discountAmount`/`paidAmount` 三口径 |
 | `/admin-api/users` | GET | 用户分页列表（关键词支持手机号/昵称/openid），附订单数与授权数 |
-| `/admin-api/users/:id` | GET | 用户详情（授权记录 `adp_user_auth`、驾驶证、最近 20 单） |
+| `/admin-api/users/:id` | GET | 用户详情（授权记录 `pp_user_auth`、驾驶证、最近 20 单） |
 | `/admin-api/cars` | GET | 车辆分页列表（关键词，可按 `status` 筛选上下架），按 sort 升序 |
 | `/admin-api/cars` | POST | 新增车辆（支持 `status`、`sort`） |
 | `/admin-api/cars/:id` | PUT | 编辑车辆（支持 `status`、`sort`，校验 sort 为 1~10000 整数） |
@@ -605,7 +603,7 @@ total_price                                     // 保持原价不变，GMV/报�
 | `/admin-api/orders/:id` | GET | 订单详情（含车辆与下单用户信息） |
 | `/admin-api/orders/:id/status` | PUT | 订单履约状态流转（待取车→已取车→已还车→已完成/已取消） |
 | `/admin-api/orders/:id/address` | PUT | **修改取车/还车地址**（v1.6.10，body `{pickup_address?, return_address?}`，可单改一个；校验非空且 ≤100 字符） |
-| `/admin-api/orders/:id/refund` | POST | **后台退款**（v1.6.11，body `{refund_desc?, refund_fee?}`，refund_fee 单位元、缺省全额；**不校验任何订单状态**）。**v1.7.3：退款金额以订单 `pay_amount`（实付）为上限**，缺省退全额实付；传入金额超过实付会被 `refund.service` 拒绝（`退款金额不合法：￥X（订单实付 ￥Y）`）——用券后订单若按 `total_price` 退会直接在微信侧失败 |
+| `/admin-api/orders/:id/refund` | POST | **后台退款**（v1.6.11，body `{refund_desc?, refund_fee?}`，refund_fee 单位元、缺省全额；**不校验任何订单状态**）。**v1.7.3：退款金额以订单 `pay_amount`（实付）为上限**，缺省退全额实付；传入金额超过实付会被 `refund.service` 拒绝（`退款金额不合法：￥X（订单实付 ￥Y）`）——用券后订单若按 `total_price` 退会直接在微信侧失败。⚠️ **`refund_fee` 用真值判断，传 `0` 会静默变成全额退**——不要传 0 表示"不退钱"，不退钱就不要调本接口 |
 | `/admin-api/orders/export` | GET | **导出订单 Excel**（v1.6.13，`.xlsx`）。参数同列表 `pay_status/order_status/keyword`，额外 `scope=all` 时忽略条件导出全部；上限 20000 条；返回文件流需 `responseType=blob`；**v1.7.3 起导出含「优惠金额 / 实付金额 / 优惠券名称 / 优惠券码」四列** |
 | `/admin-api/coupons` | GET | **优惠券批次列表**（v1.7.3，分页；筛选 `name`（匹配名称或批次号）、`status`；附带已领 `received_count`、已用 `used_count`） |
 | `/admin-api/coupons` | POST | **创建券批次**（v1.7.3）：`name`/`amount`/`total_stock`/`receive_start_time`~`receive_end_time`/`use_start_time`~`use_end_time`/`scope_type`(1全场 2指定车辆)/`scope_car_ids`/`per_limit`/`use_per_limit`/`user_scope`(预留)/`bear_type`(默认 platform) |
@@ -718,7 +716,6 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 > 已迁出：`adp_user` / `adp_user_auth` / `adp_admin_user` 为其他项目在用，数据未删、代码不再引用（v1.6.15）。
 >
-> 尚未建立但需要：订单**支付状态字段/表**（当前回调不落库）。
 > 本地开发：`scripts/local-dev-init.sql` 可一键重建与线上一致的表结构 + 种子数据；当前 `.env` 直连线上库（注意写操作会入生产数据）。
 
 ---
@@ -779,6 +776,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.19 | 2026-12-14 | **全项目文档对齐代码 + 清理冗余文档**（纯文档改动，不动业务代码/数据）：① `requirements.md` 修正过时正文——计价公式段改为指向 `pricing.service.js` 真源（原写小数 rentDay/整备费硬编码1元/保险公式全错）、回调核验 `total_price×100`→`pay_amount`、退款单号固定→`R+订单号+N`、退券→一律不退券、删除"支付状态字段尚未建立"backlog、后台表名 `adp_*`→`pp_*`、侧边栏/视图清单补支付管理与用户CRM、接口表补 `/getOrderPayRecords` 并去重 `/getOrderList`、`refund_fee=0` 会全额退的资金警示、对账列表接口 `GET /reconcile`。② `api-for-miniprogram.md` 版本头 v1.7.7→v1.7.18、联调清单 `needPhone`→`needRegister`。③ `ai-context.md` 退款单号/退券/PM2 清单（2→4 应用）对齐。④ 小程序 `requirements.md` 修支付口径 `total_price`→`pay_amount`（含 totalFee 单位分、全额扣费档 pay_status 保持1）、业务范围去深圳、员工端残留、页面数 7→9、补 3 个漏列接口。⑤ **文档瘦身**：`.codebuddy/rules/pangpai-car-docs/RULE.mdc` 三条硬约定（目录锚点勿手改/Change Log 写法/章节号查重）并入 `AGENTS.md` §6 后删除该文件；core RULE.mdc 与 requirements.md 的相关引用同步更新；清理 3 处已删除的 `prompt-for-miniprogram-agent.md` 悬空引用（Change Log 历史记录保留）。全仓 grep 复查过时关键词仅存于历史 Change Log 条目 | 7 份文档净减为 6 份；不改接口、不动代码 |
 | v1.7.18 | 2026-12-14 | **后台详情补整备费 + 小程序订单详情新增退款记录**：① 后台订单详情抽屉费用区补「整备费」一行（`admin-web/src/views/Orders.vue`，后端 `getOrderDetail` 的 `SELECT *` 已含 `clean_price`，纯前端改动）。② 新增 C 端接口 `GET /getOrderPayRecords?orderSn=&uid=`——按 uid 校验订单归属（越权 403），复用 `payModel.listByOrderSn` 只返回退款流水的白名单字段（金额/状态/来源/时间，不吐 raw 与微信单号），时间统一东八区格式；返回 `refunds[]`（最新在前）+ `refunded_total`（仅 SUCCESS 累加）。③ 小程序订单详情新增「退款记录」区块：每笔显示单笔金额+状态（非成功态高亮），顶部「累计退款」随多次退款动态累加；进入详情与每次退款后刷新都重新拉取。实测：正确 uid 返回 2 笔退款各 124.50 + 累计 249、越权 403、缺参 400；接口文档 §4.9 与两份 Change Log 已同步 | 小程序基线 v1.20；接口文档已更新 |
 | v1.7.18 | 2026-12-14 | **修复补退服务费两处问题（订单 PP20261214000042 实测暴露）**：① **退款流水被覆盖**——旧唯一键 `uk_pay(record_type,out_trade_no)` 让同订单第 2 笔退款命中唯一键被 `ON DUPLICATE KEY UPDATE` 覆盖，本地只剩首笔（支付管理看不到补退、`getRefundedTotal` 少算、`refundSeq` 恒为 2 致下次补退与微信撞号）；修复为退款流水 `out_trade_no=NULL`（订单号仍存 `order_sn`），退款幂等交给 `uk_refund_no`，配套幂等迁移 `scripts/migrate_refund_dedup.js`。② **服务费未冲减**——v1.7.16 原设计 `cancel_fee` 保持原值，客服补退后仍显示原金额；改为按补退额冲减（`GREATEST(0,原值-补退额)`，`cancel_time` 不变），`refundOrder` 新增 `deductCancelFee` 开关仅管理端补退（`pay_status=2`）传，C 端首退/后台全额退款不冲减。③ 一次性修复脚本 `scripts/fix_refund_records.js`（dry-run 默认、`--apply` 写入，从微信 refundQuery 补录缺失流水 + 按「实付-微信退款合计」校正 cancel_fee，幂等）。实测：该单微信 2 笔退款各 124.50，本地补录后 3 条流水（1 支付+2 退款）、`cancel_fee` 124.50→0，重跑无变化；8 条历史退款流水迁移后 out_trade_no 全 NULL；routes 冒烟、esbuild 语法、admin-web build 全通过 | 涉及生产库写操作（已执行）；不涉及 C 端接口，接口文档无需变更 |
 | v1.7.17 | 2026-12-13 | **修复小程序订单详情页编译错误（v1.7.16 收尾）**：`miniprogram/pages/orderDetail/orderDetail.js` 的 `cancelRefund()` 中，外层 `request('/getCancelFee').then((data) => {...})` 回调缺少闭合 `)`，导致微信开发者工具/Babel 在 `goPay` 处报 `Unexpected token, expected "," (224:7)`、该页面模块无法加载（运行时连带 `module 'pages/orderDetail/orderDetail.js' is not defined`）。补回 `)` 闭合 `.then()`，取消服务费三档规则与取消流程业务逻辑零改动。验证：括号栈深度归零且无错配、`node --check` 通过、esbuild 对照解析（HEAD 报 `Expected ")" but found ":" @224:7`，修复后通过）。本次纯语法修复，不涉及 C 端接口，`docs/api-for-miniprogram.md` 无需变更 | 编译阻塞级 Bug；`GET /getCancelFee` 与 `POST /cancelRefund` 入参/响应不变 |

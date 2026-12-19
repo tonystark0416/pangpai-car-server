@@ -51,10 +51,10 @@
 
 - 上限：`paidAmount = pay_amount ?? total_price`；`refundFee <= paidAmount*100`，否则抛错。
 - **⚠️ `refundFee` 用真值判断**：`options.refundFee ? ... : totalFee`，传 `0` 会静默变成**全额退**。
-- 退款单号 `'R' + orderSn`：固定映射天然幂等，但也意味同一订单**无法多次部分退款**。
-- 必须先 `pay_status === 1`；**微信侧成功但 DB 失败会显式告警要求人工核对**。
-- 退券 `returnCouponByOrder` 按 `order_sn` 找券，**已过期则不退回**（返回 `expired`）。
-- 后台 `/admin-api/orders/:id/refund` **不做任何状态校验**（注释明示），可越过 C 端限制；C 端 `/cancelRefund` 才要求 `pay_status=1 && order_status=0`。
+- 退款单号 `genRefundNo(orderSn, seq)`：第 1 笔 `'R'+orderSn`，第 N 笔 `'R'+orderSn+N`（v1.7.16 起支持同订单多次退款）；序号取本地退款流水数+1，固定单号会撞号被微信拒。
+- 必须先 `pay_status === 1`（补退场景 `pay_status=2` 需管理端显式传 `allowPartialRefunded`）；**微信侧成功但 DB 失败会显式告警要求人工核对**。
+- **取消/退款一律不退券**（v1.7.15 用户决策，v1.7.3 的 `returnCouponByOrder` 已移除），券保持已使用状态。
+- 后台 `/admin-api/orders/:id/refund` **不做任何状态校验**（注释明示），可越过 C 端限制；C 端 `/cancelRefund` 才要求 `pay_status=1 && order_status=0`。补退（`pay_status=2`）时管理端传 `deductCancelFee`，按退款额冲减 `cancel_fee`。
 - 证书：PEM 优先（`apiclient_cert.pem` + key），回退 p12（passphrase = mchId）；Node 17+ OpenSSL3 会因 RC2 拒绝老式 p12，所以生产用 PEM。
 
 ## 6. 优惠券（`services/coupon.service.js` + `models/coupon.model.js`）
@@ -109,7 +109,7 @@
 | `scripts/gen_docs_toc.js` | 文档目录生成/校验（check / update / print） | 幂等 |
 | `scripts/sort_changelog.js` | Change Log 降序重排 | 幂等 |
 
-- **PM2**（`ecosystem.config.cjs`）：`pangpaicar`（`./app.js`，500M 重启）与 `pangpai-token`（`refreshAccessToken.js`，200M）；日志在 `logs/`（不入库）。
+- **PM2**（`ecosystem.config.cjs`，4 个应用）：`pangpaicar`（`./app.js`，500M）、`pangpai-token`（`refreshAccessToken.js`，200M）、`pangpai-paycheck`（`checkPendingPayments.js`，每 2 分钟查单兜底）、`pangpai-reconcile`（`dailyReconcile.js`，每天 09:30 cron 跑前一天）；日志在 `logs/`（不入库）。
 - `pangpaicar_start.sh`：把宝塔 Node `v24.11.1` 的 PATH 前置 export 后用绝对路径拉 PM2。
 - `src/config/index.js`：`dotenv` 读根目录 `.env`；`resolveDir` 把相对路径拼到 `ROOT` 下；证书用 getter 惰性读取，未配置不阻断启动，`hasCert()` 做 PEM 优先判定。
 - `uploads/`：根=通用上传（公开 `POST /upload`），`car_img/`=后台车辆图。均由 `require` 侧 `mkdirSync(recursive:true)` 自动创建。

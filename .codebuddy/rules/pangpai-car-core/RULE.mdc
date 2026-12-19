@@ -24,7 +24,7 @@ provider:
 4. 跑 `node scripts/sort_changelog.js` 与 `node scripts/gen_docs_toc.js check`；
 5. 前端改动至少 `cd admin-web && npm run build` 通过。
 
-详见 `.codebuddy/rules/pangpai-car-docs/RULE.mdc`（需要时加载）。
+文档硬约定（目录锚点勿手改、Change Log 写法、章节号查重）见根目录 `AGENTS.md` §6。
 
 ## 3. 业务口径红线
 

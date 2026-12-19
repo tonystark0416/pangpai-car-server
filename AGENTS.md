@@ -97,6 +97,11 @@ src/data/               支付证书、access_token 缓存（不入库）
 5. 跑工具：`node scripts/sort_changelog.js`、`node scripts/gen_docs_toc.js check`。
 6. 汇报时说明改动范围；**不 commit**，等用户指令。
 
+**文档硬约定**（原 `.codebuddy/rules/pangpai-car-docs/RULE.mdc` 已并入此处，2026-12-14）：
+- 「目录」区块由 `gen_docs_toc.js` 生成，**不要手改锚点**（GitHub slug 规则不直观，⭐ 会保留、连续空格会变连续连字符，手写极易失效）；新增/改名章节后跑 `gen_docs_toc.js update` 重写。
+- Change Log 条目要写清「改了什么 + 为什么 + 实测结果 + 踩坑记录」，供后来人追溯，不要只写一句"优化上传"。
+- 文档章节编号新增时注意查重（历史上出现过两处 `4.5` 重号）。
+
 ## 7. 已知坑（动手前扫一眼）
 
 | # | 坑 | 规避 |

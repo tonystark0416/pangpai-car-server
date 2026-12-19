@@ -6,7 +6,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 文档创建时间 | 2026-09-10 |
-| 当前代码基线 | v1.20（2026-12-14：订单详情页新增「退款记录」区块——每笔退款显示单笔金额+状态，顶部累计退款随多次退款动态累加；对接 `GET /getOrderPayRecords`）；此前 v1.19（2026-12-13：修复订单详情页 `cancelRefund()` 外层 `.then()` 缺闭合右括号导致的编译错误，业务逻辑零改动）；此前 v1.18（2026-12-07：订单详情页取消流程对接取消费规则——先 `GET /getCancelFee` 预览弹窗再确认执行；此前 （2026-11-08：新增订阅消息（详情页去下单时触发）；此前 v1.16 服务城市收紧为广州/佛山、 v1.15 对接优惠券 state 状态与 valid_type 文案（v1.7.7/1.7.12）、 v1.14 临时切本地联调后切回线上、 v1.13 临时切本地联调、 v1.12 新增车辆详情页（轮播/标签/配置/试算/券后价）、 v1.11 个人中心接入联系客服、v1.10 接入优惠券（首页派券/结算页用券/券页）、v1.9 新增个人中心 tab 页、v1.8 登录注册改造 + 登录态守卫、v1.7 结算页对齐 v1.6.18 保险档位制、v1.6 订单列表接入 v1.6.17 筛选与分页、v1.5 对接 `/cancelOrder`、v1.4 对齐 v1.6.12 计价口径、v1.3 对接 `/cancelRefund`、v1.2 对齐 v1.6.8 接口、v1.1 iOS 风格改版、v1.0 员工端下线 + 统一请求层） |
+| 当前代码基线 | v1.21（2026-12-14：文档与代码对齐——支付口径 `total_price`→`pay_amount`、业务范围去深圳、员工端残留清理、页面数 7→9、接口清单补 `getCarFee`/`getCancelFee`/`getOrderPayRecords`；无代码改动）；此前 v1.20（2026-12-14：订单详情页新增「退款记录」区块——每笔退款显示单笔金额+状态，顶部累计退款随多次退款动态累加；对接 `GET /getOrderPayRecords`）；此前 v1.19（2026-12-13：修复订单详情页 `cancelRefund()` 外层 `.then()` 缺闭合右括号导致的编译错误，业务逻辑零改动）；此前 v1.18（2026-12-07：订单详情页取消流程对接取消费规则——先 `GET /getCancelFee` 预览弹窗再确认执行；此前 （2026-11-08：新增订阅消息（详情页去下单时触发）；此前 v1.16 服务城市收紧为广州/佛山、 v1.15 对接优惠券 state 状态与 valid_type 文案（v1.7.7/1.7.12）、 v1.14 临时切本地联调后切回线上、 v1.13 临时切本地联调、 v1.12 新增车辆详情页（轮播/标签/配置/试算/券后价）、 v1.11 个人中心接入联系客服、v1.10 接入优惠券（首页派券/结算页用券/券页）、v1.9 新增个人中心 tab 页、v1.8 登录注册改造 + 登录态守卫、v1.7 结算页对齐 v1.6.18 保险档位制、v1.6 订单列表接入 v1.6.17 筛选与分页、v1.5 对接 `/cancelOrder`、v1.4 对齐 v1.6.12 计价口径、v1.3 对接 `/cancelRefund`、v1.2 对齐 v1.6.8 接口、v1.1 iOS 风格改版、v1.0 员工端下线 + 统一请求层） |
 | 项目类型 | 微信小程序（原生，无框架/npm 依赖）+ 多端壳配置（iOS/Android mini-app） |
 | 后端 | pp_service（Node.js/Express，2026-12 起与本仓库合并为 monorepo，仓库根 `src/`；域名 https://pangpai-car.com） |
 | 归属 | 庞派出行 · 租车业务 |
@@ -19,7 +19,7 @@
 面向 C 端用户的汽车租赁小程序（品牌：庞派出行）。核心模式为 **"送车上门 / 上门收车"**，用户在线完成：
 `选城市地址 → 选车型 → 选取还车时间与地点 → 实名认证(身份证识别) → 勾选保障与附加服务 → 在线支付 → 门店履约出车/收车`。
 
-同时内置**员工端**页面（查询全部订单、变更订单状态、复制客户信息）。
+员工端页面已于 v1.0 整体下线（订单查询/状态流转迁至独立管理后台），小程序仅面向 C 端用户。
 
 ### 1.2 角色与权限模型
 
@@ -30,7 +30,7 @@
 | ~~员工~~ | ~~原设计由后端 checkIsStaff 判定~~ | v1.0 员工端已整体下线（pages/staff、pages/staffOrder 删除），员工操作迁移至独立业务后台 |
 
 ### 1.3 当前业务范围
-- 支持城市：广州市 / 深圳市 / 佛山市（首页 `canCity` 硬编码）。
+- 支持城市：广州市 / 佛山市（首页 `canCity` 硬编码，v1.16 收紧，深圳已移除）。
 - 车辆列表由后端 `/getCarList` 提供（分页参数 `pageNum`，当前只取第 1 页）。
 - 附加服务：基础保障（必选）与升级优享保障（可选）、司机服务（可选，8 小时/天）。
 - 取送车：默认商家免费送车上门 / 上门收车。
@@ -39,7 +39,7 @@
 
 ## 二、页面清单与功能状态
 
-全局页面注册于 `app.json`（7 个），tabBar 含 首页/订单/我的 三项。
+全局页面注册于 `app.json`（9 个），tabBar 含 首页/订单/我的 三项。
 
 **个人中心（v1.9 新增 `pages/center`）**：展示头像、昵称、绑定手机号，下方为「我的优惠券 / 联系客服 / 闲置车赚钱」三个入口：**联系客服与订单页一致，为 `open-type="contact"` 的微信客服会话按钮**（v1.11；无需登录）；我的优惠券跳转券页；闲置车赚钱提示开发中。
 
@@ -81,9 +81,12 @@
 | 1 | pages/index/index | 首页（tab） | Banner、取/还车时间选择（datetimepicker 组件）、取/还车地址选择（自动定位+手动选点）、推荐车辆列表、分享 | 基本完成，存在遗留代码与边界问题 |
 | 2 | pages/checkOut/checkOut | 下单结算页 | 展示车与时间地点、保险两档、身份证上传/OCR 实名、联系电话、司机服务、费用明细、合同勾选、在线支付 | 基本完成，逻辑冗余/重复请求待治理 |
 | 3 | pages/orderList/orderList | 我的订单（tab） | 未登录提示、登录用户订单列表、跳订单详情、（员工入口已注释） | 基本完成，状态/文案与详情页重复 |
-| 4 | pages/orderDetail/orderDetail | 订单详情（用户） | 状态展示、费用明细、未支付可继续支付/取消、已支付可申请退款/联系客服 | 基本完成 |
+| 4 | pages/orderDetail/orderDetail | 订单详情（用户） | 状态展示、费用明细、未支付可继续支付/取消、已支付可申请退款/联系客服、**退款记录（v1.20，每笔金额+累计退款）** | 基本完成 |
 | 5 | pages/login/login | 手机号登录 | 协议勾选 + 手机号一键登录（getPhoneNumber 动态令牌 → userRegister） | 完成，协议文案被注释 |
 | 6 | pages/contract/contract | 租赁合同 | web-view 加载后端 H5 合同 | 壳页面 |
+| 7 | pages/center/center | 我的（tab） | 头像/昵称/绑定手机号、我的优惠券/联系客服/闲置车赚钱入口 | v1.9 完成 |
+| 8 | pages/coupon/coupon | 优惠券页 | 我的券包/领券中心双 Tab、券状态置灰、结算页选券回传 | v1.10 完成 |
+| 9 | pages/carDetail/carDetail | 车辆详情 | 轮播图/标签/配置/费用试算/券后价、去下单校验登录与地址 | v1.12 完成 |
 
 > 已下线页面：`pages/ai/ai`（AI 对话，v0.2 删除）；`pages/staff`、`pages/staffOrder`（员工端，v1.0 整体删除，业务迁移至独立后台）。
 
@@ -195,7 +198,7 @@ staff（查询列表）→ staffOrder（详情）
    - 司机人工费（可选，8 小时/天）
    - 优惠金额（历史功能，代码中已注释停用，字段 pms_* 保留）
 3. **保险（v1.6.18 必买）**：低档 `l1` 基础保障（车损 1500 内自付 / 三者 50 万）；高档 `l2` 升级优享（车损全额免赔 / 三者 100 万）。**两者二选一，已取消「不买保险」**；金额按车辆配置，取 `/getCarFee`（或 `/getInsurancePrice?carId=`）返回值展示。
-4. **支付金额**：`/getWxPay` 的 `totalFee` 单位为**分**（后端文档 v1.6.11 更正：此前文档误写为元，代码与支付回调核验口径一直是分），前端上送 `total_price × 100`；支付回调会核验 `total_fee === total_price×100`，不等则支付不落库（防篡改，见 B-11）。
+4. **支付金额**：`/getWxPay` 的 `totalFee` 单位为**分**，前端上送 **`pay_amount × 100`（实付，v1.7.3 起；有券订单 `pay_amount < total_price`）**；支付回调核验 `total_fee === pay_amount×100`（历史订单 `pay_amount` 已回填 `total_price`），不等则支付不落库（防篡改，见 B-11）。**勿用 `total_price` 下单支付**，否则有券订单会被拦截。
 5. **身份证实名**：`/upload` 上传图片 → `/getIdCardInfo` OCR 回填 → `/updateUserDriverInfo` 保存。
 6. **分享/推广**：首页 onLoad 读取 `option.scene` 存入 `app.globalData.source`，随下单以 `extend` 字段提交（渠道来源追踪）。
 
@@ -215,6 +218,7 @@ staff（查询列表）→ staffOrder（详情）
 | `/getCarInfo` | **车辆详情 + 费用试算**（v1.7.5 新增：`carId` 必填，`uid`/`pickUpTime`/`returnTime`/`insuranceLevel`/`driver_price` 选填；返回车辆对象 + `rentDay`/`total_price`/`pay_amount`/`best_coupon`/`coupon_count`） | carDetail.js |
 | `/getDriverPrice` | 司机服务日价 | checkOut.js |
 | `/getInsurancePrice` | 两档保险日价（v1.6.18 起按车辆配置，需传 `carId`） | checkOut.js |
+| `/getCarFee` | 车辆整备费 `clean_price`（一次性）+ 保险日单价 `insurancePrice_l1/l2`（v1.6.18 新增） | checkOut.js / carDetail.js |
 | `/getCouponList` | **可领取券批次**（v1.7.3 新增，入参 `uid`；`can_receive` 已综合库存与限领） | index.js / coupon.js |
 | `/receiveCoupon` (POST) | **领券**（v1.7.3 新增，body `{uid, couponId}`；原子扣库存 + 限领校验，返回唯一券码 `coupon_sn`） | index.js / coupon.js |
 | `/getUserCoupons` | **我的券包**（v1.7.3 新增，入参 `uid` + 可选 `carId`/`amount`；返回 `usable` 与 `unusable_reason`） | checkOut.js / coupon.js |
@@ -223,12 +227,14 @@ staff（查询列表）→ staffOrder（详情）
 | `/upload` (wx.uploadFile) | 上传身份证图片 | checkOut.js |
 | `/getIdCardInfo` | OCR 识别身份证 | checkOut.js |
 | `/checkout` | 实时计价（v1.6.12：天数按 24h 向上取整、金额服务端重算；新增 4 类 400 校验错误；**v1.7.3：可选 `couponSn`，返回 `discount_price` 与实付 `pay_amount`**） | checkOut.js |
-| `/createOrder` (POST) | 创建订单（v1.6.8 车辆下架/不存在、v1.6.12 时间非法/保险或司机金额不合法均返回 `400 {code,msg}`；**金额以服务端重算的 `result.total_price` 为准**，勿用本地计算值支付） | checkOut.js |
-| `/getWxPay` | 微信统一下单取支付参数（`totalFee` 单位元；失败 `{success:false,message}`） | utils/wxPay.js |
+| `/createOrder` (POST) | 创建订单（v1.6.8 车辆下架/不存在、v1.6.12 时间非法/保险或司机金额不合法均返回 `400 {code,msg}`；**金额以服务端重算结果为准，支付用 `result.pay_amount`（实付）**，勿用本地计算值或 `total_price`） | checkOut.js |
+| `/getWxPay` | 微信统一下单取支付参数（`totalFee` 单位**分**，入参按 `pay_amount×100`；失败 `{success:false,message}`） | utils/wxPay.js |
 | `/queryWxPayOrder` | 查询支付结果（v1.2 新增接入，替代原 2 秒盲等） | checkOut.js / orderDetail.js |
 | `/getOrderList` | 用户订单列表（`pageNumber` 从 1 开始；空数据 `code:201`；**v1.6.17 新增可选筛选** `pay_status`/`order_status`（逗号多值）与响应字段 `total`/`page`/`pageSize`） | orderList.js |
 | `/getOrderDetail` | 用户订单详情（时间字段后端已格式化；空数据 `code:201`） | orderDetail.js |
-| `/cancelRefund` (POST) | **已支付订单取消并退款**（v1.6.11 新增，入参 `{orderSn, uid}`；仅 `pay_status=1` + `order_status=0` 可用，成功后订单变已退款+已取消） | orderDetail.js |
+| `/getCancelFee` | **取消费预览**（v1.7.15 新增，入参 `{orderSn, uid}`；返回三档规则 `rule_text`/`cancellable`/`cancel_fee`/`refund_fee`，取消前先调它展示弹窗） | orderDetail.js |
+| `/getOrderPayRecords` | **退款记录**（v1.7.18 新增，入参 `{orderSn, uid}`；返回 `refunds[]` 每笔金额/状态/来源/时间与 `refunded_total` 累计退款，按 uid 校验归属） | orderDetail.js |
+| `/cancelRefund` (POST) | **已支付订单取消**（v1.6.11 新增，v1.7.15 改造为取消费规则，入参 `{orderSn, uid}`；仅 `pay_status=1` + `order_status=0` 可用。>48h 免费/24~48h 收 50%：部分退款后订单变已退款+已取消（`pay_status=2`/`order_status=4`）；**≤24h 收 100%：不调微信退款，`pay_status` 保持 1、仅 `order_status=4`**）。调用前先走 `/getCancelFee` 预览 | orderDetail.js |
 | `/cancelOrder` (POST) | **未支付订单取消**（v1.6.16 新增，入参 `{orderSn, uid}`；仅 `pay_status=0` + `order_status=0` 可用，仅置 `order_status=4`、**不涉及资金**） | orderDetail.js / orderList.js |
 | ~~`/applyRefund` (POST)~~ | ~~申请退款~~（v1.6.11 **后端已删除，现返回 404**；其为微信退款裸透传、不更新订单状态，已由 `/cancelRefund` 取代） | - |
 
@@ -344,6 +350,7 @@ staff（查询列表）→ staffOrder（详情）
 
 | 日期 | 版本 | 类型 | 模块 | 说明 | 关联条目 |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-14 | v1.21 | 文档 | 全文 | 需求文档与代码对齐（无代码改动）：① 支付口径统一 `pay_amount`（§四第4条此前误写 `total_price×100`、单位元；接口清单 `/getWxPay` 单位元→分、`/createOrder` 支付基准→`pay_amount`）；② `/cancelRefund` 结果补三档说明（≤24h 全额扣费档 `pay_status` 保持 1）；③ 业务范围去深圳（v1.16 已收紧）；④ 员工端残留描述清理（v1.0 已下线）；⑤ 页面数 7→9、清单补 center/coupon/carDetail；⑥ 接口清单补漏列的 `/getCarFee`、`/getCancelFee`、`/getOrderPayRecords` | - |
 | 2026-12-14 | v1.20 | 新增 | 订单详情页 | 新增「退款记录」区块：对接 `GET /getOrderPayRecords`（按 uid 校验归属），每笔退款显示单笔金额 + 状态文案（非成功态高亮），**顶部「累计退款」取 `refunded_total`，多次退款时动态累加变化**；进入详情与每次取消/退款后刷新详情都会重新拉取。金额用 `toFixed(2)` 展示 | docs/api-for-miniprogram.md §4.9 |
 | 2026-12-13 | v1.19 | 修复 | 订单详情页 | 修复 `pages/orderDetail/orderDetail.js` 中 `cancelRefund()` 外层 `request('/getCancelFee').then((data) => {...})` 回调缺少闭合 `)` 的编译错误：微信开发者工具/Babel 在 `goPay` 处报 `Unexpected token, expected "," (224:7)`，页面模块无法加载（连带 `module 'pages/orderDetail/orderDetail.js' is not defined`）。补回 `)` 后取消服务费预览/确认流程与三档扣费规则完全不变。验证：括号栈归零、`node --check` 通过、esbuild 对照（旧版报 `Expected ")" but found ":" @224:7`，修复后通过） | - |
 | 2026-12-07 | v1.18 | 修改 | 订单详情页 | **取消订单对接取消费规则（v1.7.15）**：点「取消订单」先调 `GET /getCancelFee` 预览（>48h 免费 / 24~48h 收50% / ≤24h 收全额不退款），弹窗展示 `rule_text` 明细与二次确认，确认后调 `POST /cancelRefund` 执行；成功 toast 文案以服务端返回 `msg` 为准（免费/50%/全额三档不同）；`cancellable=false` 时展示 `reason`。注意：取消后**不退优惠券**（平台规则） | docs/api-for-miniprogram.md §4.6 |
