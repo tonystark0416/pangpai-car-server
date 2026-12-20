@@ -12,7 +12,7 @@ const MySQL = require('../utils/mysql.js');
 async function getCarList(pageNumber, categoryId) {
     if (pageNumber == 0) {
         console.log('页码不能为0');
-        return -1;
+        return { list: [], total: 0 };
     }
     const db = new MySQL();
     const pageSize = 10; // 每页显示的记录数
@@ -22,11 +22,17 @@ async function getCarList(pageNumber, categoryId) {
     const where = hasCategory ? 'status = 1 and category_id = ?' : 'status = 1';
     const params = hasCategory ? [Number(categoryId), offset, pageSize] : [offset, pageSize];
     const sql_getCarList = `select * from pp_car where ${where} order by sort asc, id desc limit ?,?`;
+    // v1.7.22：count 与列表用同一套 where（含 categoryId），供小程序判断末页
+    const sqlCount = `select count(*) as total from pp_car where ${where}`;
     try {
         const result = await db.query(sql_getCarList, params);
-        return result;
+        // count 用去掉 limit 后的参数（offset/pageSize 不参与）
+        const countParams = hasCategory ? [Number(categoryId)] : [];
+        const [{ total }] = await db.query(sqlCount, countParams);
+        return { list: result, total };
     } catch (error) {
         console.error(error);
+        return { list: [], total: 0 };
     } finally {
         db.close();
     }

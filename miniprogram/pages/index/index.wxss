@@ -212,6 +212,14 @@
   background-color: var(--pp-blue);
 }
 
+/* v1.7.22：上拉加载状态提示 */
+.car_load_more {
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--pp-text-2);
+  padding: 8rpx 0 32rpx;
+}
+
 /* 汽车列表：双列瀑布流（卡片不等高，高度随图片与内容自适应） */
 .con_list {
   padding: 0 24rpx 40rpx;

@@ -21,6 +21,11 @@ Page({
     recCarList:[],
     carColLeft:[],  //瀑布流左列（v1.7.20 显式声明，避免首次 setData 前未定义）
     carColRight:[], //瀑布流右列
+    // v1.7.22：上拉加载分页状态
+    carPage:1,       //当前页码（从 1 开始）
+    carLoading:false,//请求防重入
+    carNoMore:false, //是否已加载全部
+    carTotal:0,      //后端返回的总数（仅用于展示/调试，末页判断以实际返回条数为准）
     // v1.7.20：车型分类 tab。第 1 个「推荐」id 为空=全部车辆，其余来自 /getCarCategories
     categories:[{ id: '', name: '推荐' }],
     currentCatIdx:0,
@@ -291,13 +296,30 @@ Page({
     if (index === this.data.currentCatIdx) {
       return;
     }
-    this.setData({ currentCatIdx: index, currentCatId: id || '' });
+    // v1.7.22：切 tab 重置分页状态，避免沿用上一个 tab 的页码/末页标记
+    this.setData({
+      currentCatIdx: index,
+      currentCatId: id || '',
+      carPage: 1,
+      carNoMore: false,
+      carLoading: false
+    });
     // 切 tab 时无需等待 openid（车辆列表不依赖登录），直接按分类拉第 1 页
-    this.getRecommendCarList(1, id || '');
+    this.getRecommendCarList(1, id || '', false);
   },
 
-  //获取推荐汽车列表，页面加载调用；categoryId 为空表示全部（推荐 tab）
-  getRecommendCarList:function (pageNum, categoryId) {
+  /**
+   * 获取车辆列表（v1.7.22：支持上拉加载）
+   * @param {number} pageNum 页码（从 1 开始）
+   * @param {string} categoryId 分类 id，空=推荐（全部）
+   * @param {boolean} append true=追加下一页（触底），false=替换（首次/切 tab）
+   */
+  getRecommendCarList:function (pageNum, categoryId, append) {
+    // 防重入：追加模式下正在请求则跳过
+    if (append && this.data.carLoading) {
+      return;
+    }
+    this.setData({ carLoading: true });
     request({
       url: '/getCarList',
       data:{
@@ -306,31 +328,48 @@ Page({
         ...(categoryId ? { categoryId: categoryId } : {})
       }
     }).then((data) => {
-      console.log(data)
-      //成功返回 {code:0, list:[...]}；v1.6.7 起后端已按 sort 排序且只返回上架车辆，前端不再二次排序
-      //价格字段后端可能返回字符串（如 "300"），必须数值化再比较：
-      //WXML 里直接写 a > b 会按字典序比较（"300" > "80" 为 false），导致优惠标签时有时无
-      const list = ((data && data.list) || []).map((item) => {
+      //成功返回 {code:0, list:[...], total}；v1.7.22 起带 total
+      //价格字段后端可能返回字符串（如 "300"），必须数值化再比较
+      const rawList = (data && Array.isArray(data.list)) ? data.list : [];
+      const total = (data && typeof data.total === 'number') ? data.total : rawList.length;
+      const pageList = rawList.map((item) => {
         const dayPrice = Number(item.day_price) || 0;
         let promoPrice = Number(item.promotion_day_price) || 0;
-        //优惠价缺失或为 0 时回退到原价，避免展示 ¥0 / ¥NaN
         if (promoPrice <= 0) {
           promoPrice = dayPrice;
         }
         const savePrice = dayPrice - promoPrice;
         return Object.assign({}, item, {
-          payPrice: promoPrice,      //展示用的优惠价（已数值化）
-          hasDiscount: savePrice > 0, //是否有差价
-          savePrice: savePrice        //省多少钱
+          payPrice: promoPrice,
+          hasDiscount: savePrice > 0,
+          savePrice: savePrice
         });
       });
-      //瀑布流：按索引奇偶拆成左右两列，卡片不等高，高度由图片与内容自适应
+      //追加：基于合并后的全量数组重新按奇偶拆列；否则直接替换
+      const all = append ? this.data.recCarList.concat(pageList) : pageList;
+      //末页判断：已加载条数 >= 后端总数（total 优先），或本页返回不足 10 条
+      const noMore = total > 0 ? all.length >= total : pageList.length < 10;
       this.setData({
-        recCarList: list,
-        carColLeft: list.filter((item, index) => index % 2 === 0),
-        carColRight: list.filter((item, index) => index % 2 === 1)
+        recCarList: all,
+        carColLeft: all.filter((item, index) => index % 2 === 0),
+        carColRight: all.filter((item, index) => index % 2 === 1),
+        carPage: pageNum,
+        carTotal: total,
+        carNoMore: noMore,
+        carLoading: false
       })
+    }).catch(() => {
+      // 请求失败：复位 loading，允许下次触底重试
+      this.setData({ carLoading: false });
     })
+  },
+
+  // v1.7.22：触底加载下一页（推荐 tab 与各分类 tab 通用）
+  onReachBottom:function () {
+    if (this.data.carLoading || this.data.carNoMore) {
+      return;
+    }
+    this.getRecommendCarList(this.data.carPage + 1, this.data.currentCatId, true);
   },
 
   //首页点击列表item时调用
@@ -362,7 +401,7 @@ Page({
 
     if (app.globalData.openid){
       console.log('allreadyset')
-      this.getRecommendCarList(1);
+      this.getRecommendCarList(1, '', false);
 
     }else{
       app.checkLoginReadyCallback = (res) => {
@@ -370,7 +409,10 @@ Page({
         this.setData({
           openid:res
         })
-        this.getRecommendCarList(1);
+        // 避免与已发起的请求重复：仅当还没有任何车辆时才拉（防止 onLoad 与登录回调各拉一次）
+        if (!this.data.recCarList.length) {
+          this.getRecommendCarList(1, '', false);
+        }
       };
     }
   },

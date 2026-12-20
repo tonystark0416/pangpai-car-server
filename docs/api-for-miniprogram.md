@@ -7,7 +7,7 @@
 > - 文档维护约定：**任何涉及小程序端接口的改动，都必须同步更新本文件后再交付前端**（版本记录见文末 Change Log）
 > - **交付约定：改动涉及本文件所列接口时，必须向项目负责人明确报告「入参/出参是否有变动」，若前端需因此改代码（新增返回字段、新增错误码、字段类型/单位变化等）必须单独提醒其更新小程序**
 >
-> 适用版本：后端 **v1.7.21** ｜ 更新日期：2026-12-20
+> 适用版本：后端 **v1.7.22** ｜ 更新日期：2026-12-20
 
 ---
 
@@ -245,7 +245,7 @@ async onGetPhone(e) {
 |---|---|
 | 方法 / 路径 | `GET /getCarList` |
 | 参数 | `pageNum`（必填，页码，**从 1 开始**；传 0 或空返回 `400 参数错误`）；**`categoryId`（选填，v1.7.20 新增，分类 ID，来自 `/getCarCategories` 的 `id`；不传=全部车辆的「推荐」tab）** |
-| 成功 | `{code:0, list:[ {...车辆对象}, ... ]}`，每页 10 条 |
+| 成功 | `{code:0, list:[ {...车辆对象}, ... ], total}`，每页 10 条；**`total`（v1.7.22 新增）= 当前筛选条件下的车辆总数**，前端据此判断是否还有下一页（`已加载条数 >= total` 即末页） |
 | 车辆对象字段 | `id`、`car_name`、`image_url`、`des`、`day_price`、`promotion_day_price`（**结算用此价**）、`create_time`、`update_time`、`status`（1 上架 / 0 下架，v1.6.7 新增）、`sort`（1~10000，越小越靠前，v1.6.7 新增）、**`images`（轮播图数组，v1.7.6）**、**`tags`（标签数组，v1.7.6）**、**`config`（配置对象，v1.7.6）**、**`category_id`（分类 ID，v1.7.20；NULL=未分类）** |
 | 备注 | **v1.6.7 起：① 只返回上架车辆；② 后端已按 `sort` 升序排好序，前端不要二次排序**；**v1.7.20 起：传 `categoryId` 只返回该分类车辆，切 tab 时需把页码重置为 1** |
 | **v1.7.6 新增字段** | `images: string[]`（最多 8 张，**`images[0]` 即主图**，列表卡片可直接用它；`image_url` 与它一致，二者任选其一即可）、`tags: string[]`（最多 6 个）、`config: object`（键值对，如 `{"座位":"5座","排量":"2.0T"}`）。**三个字段恒为数组/对象，不会是 null 或字符串**，可直接 `images.map()` / `v-for` |
@@ -565,6 +565,7 @@ async onGetPhone(e) {
 
 | 版本 | 日期 | 涉及接口 | 变更内容 | 前端是否需改 |
 |---|---|---|---|---|
+| v1.7.22 | 2026-12-20 | `GET /getCarList` | 响应**新增 `total` 字段**（当前筛选条件下车辆总数），用于上拉加载判断末页；`list` 结构不变。`pageNum`/`categoryId` 入参不变 | **需要**：首页实现上拉加载——触底 `onReachBottom` 拉下一页并追加，`已加载条数 >= total` 时停止；切分类 tab 重置到第 1 页。已同步实现（`miniprogram/pages/index`） |
 | v1.7.21 | 2026-12-20 | `POST /reportAdClick`（新增） | 新增广告点击归因上报：小程序 `app.js` 拿到 openid 后调用，入参 `openid`（必填）+ `clickId`（选填，来自启动参数 `gdt_vid`/`qz_gdt`）+ `uid`（选填）；无 `clickId`（自然流量）不调用或调用均静默成功。付费转化回传（PURCHASE）由后端在支付回调自动完成，**前端无需在下单/支付接口传任何新字段** | **需要**：`app.js` 读取启动参数 `gdt_vid`/`qz_gdt` 存 storage，拿到 openid 后调一次 `/reportAdClick`。已同步实现 |
 | v1.7.20 | 2026-12-20 | `GET /getCarCategories`（新增）、`GET /getCarList` | 新增车辆分类列表接口 `GET /getCarCategories`（无入参，返回 `{code:0, list:[{id,name,sort}]}`，仅上架分类）；`GET /getCarList` 新增**选填** `categoryId`（不传=推荐/全部，传=按分类筛选），车辆对象新增 `category_id` 字段。初始分类：跑车/SUV/轿车/MPV/豪华轿车 | **需要**：首页车辆列表上方加分类 tab——第 1 个「推荐」不传 `categoryId`（全部），其余按 `/getCarCategories` 渲染并传对应 `categoryId`；切 tab 时页码重置为 1。已同步实现（`miniprogram/pages/index`） |
 | v1.7.18 | 2026-12-14 | `GET /getOrderPayRecords`（新增） | 新增订单退款记录查询：入参 `orderSn`+`uid`（按 uid 校验归属），返回 `refunds[]`（每笔 `amount`/`status_text`/`source_text`/`time_text`，最新在前）与 `refunded_total`（累计成功退款，多次退款累加变化）。仅返回安全白名单字段，不吐 raw/微信单号 | **需要**：订单详情页新增「退款记录」区块（见 §4.9）——每笔显示金额+状态，顶部显示累计退款；进入详情与每次退款后刷新时都调用。已同步实现（miniprogram/pages/orderDetail） |

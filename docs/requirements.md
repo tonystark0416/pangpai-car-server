@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.21 ｜ 日期：2026-12-20 ｜ 状态：迭代中
+> 版本：v1.7.22 ｜ 日期：2026-12-20 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -299,7 +299,7 @@ uid 已就绪
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
-| `/getCarList` | GET | 车辆分页列表（每页 10 条，**v1.6.7 起仅返回上架车辆 `status=1`，按 `sort` 升序、同 sort 按 id 倒序**；**v1.7.20 新增可选 `categoryId` 按分类筛选，不传=全部/推荐 tab**） |
+| `/getCarList` | GET | 车辆分页列表（每页 10 条，**v1.6.7 起仅返回上架车辆 `status=1`，按 `sort` 升序、同 sort 按 id 倒序**；**v1.7.20 新增可选 `categoryId` 按分类筛选，不传=全部/推荐 tab**；**v1.7.22 响应新增 `total` 供前端判断末页，小程序首页据此实现上拉加载**） |
 | `/getCarCategories` | GET | **v1.7.20 新增**：车辆分类列表（仅上架，`sort` 升序），返回 `{code:0, list:[{id,name,sort}]}`；小程序首页 tab 第一个「推荐」为全部，其余按此列表渲染 |
 | `/reportAdClick` | POST | **v1.7.21 新增**：腾讯广告点击归因上报（`openid`+`clickId`+选填`uid`），小程序拿 openid 后调用，落 `pp_ad_attribution`；新老用户都覆盖，自然流量（无 clickId）静默成功 |
 | `/getCarInfo` | GET | **v1.7.5 新增**：车辆详情。`carId` 必填；**`uid` 选填**——不传也能拿到车辆信息与参考价，**传了才计算券后价**（`pay_amount`）。取还车时间选填，都不传时按**默认 1 天**算参考价；计价一律走 `pricing.service`（唯一真源），券后价只做展示、**不锁定不核销**，实际用券仍由用户在结算页手选。**v1.7.6：车辆对象新增 `images`（轮播图数组）、`tags`（标签数组）、`config`（配置键值对）** |
@@ -781,6 +781,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.22 | 2026-12-20 | **小程序首页车辆列表上拉加载**：原来首页只拉第 1 页（10 条），数据库 24 辆只显示 10 辆。① 后端 `GET /getCarList` 响应新增 `total`（`car.model.getCarList` 改为返回 `{list,total}`，count 与列表共用 where 含 categoryId；controller 适配并兼容旧 -1 分支）。② 小程序 `index.js` 加 `carPage/carLoading/carNoMore/carTotal` 分页状态，`getRecommendCarList(pageNum,categoryId,append)` 支持追加模式（基于合并后全量数组重新按奇偶拆瀑布流列），新增 `onReachBottom` 触底加载下一页；切分类 tab 重置到第 1 页并清末页标记；末页判断用 total 优先、返回<10 兜底；防重入 + 失败复位；onLoad 与登录回调去重拉取。③ wxml/wxss 加「加载中/没有更多车辆了」提示。实测：routes 冒烟、后端与小程序 `node --check` 全通过 | 涉及 C 端出参（新增 total），`api-for-miniprogram.md` 已同步；小程序 v1.25 |
 | v1.7.21 | 2026-12-20 | **腾讯广告 OCPX 转化回传（档位1最小闭环）**：① 新增 `scripts/migrate_ads.js` 幂等建 `pp_ad_attribution`(点击归因) + `pp_ad_conversion_log`(回传审计/去重/重试) 两表，`pp_order` 加 `ad_click_id` 快照列。② 新增 C 端 `POST /reportAdClick`（小程序拿 openid 后上报 gdt_vid/qz_gdt，新老用户都覆盖，自然流量静默成功）。③ 下单 `createOrder` 按 uid 查归因快照到订单；支付回调 `markOrderPaid` 成功（affected===1）后**异步**回传 `user_actions/add` 的 PURCHASE（金额用 `pay_amount`×100 分、channel=TENCENT、outer_action_id=订单号去重、失败留日志每分钟重试），不阻塞微信应答。④ 新增 `tencentAds.service.js`（方式二 Query 鉴权 access_token/timestamp/nonce、token 文件缓存）、`refreshAdsToken.js`（PM2 `pangpai-ads`，20h 刷 token + 1min 重试）、config/.env.example 加 `ADS_*` 5 项（未配置时 enabled=false 静默关闭）。实测：routes/service 加载 OK、全量 `node --check` 通过、未配置时 enabled=false。迁移脚本已编写**未执行**（本地 .env 直连生产库） | 涉及 C 端接口，`api-for-miniprogram.md` 已同步；小程序 `app.js` 一并改动；投放后台（开发者应用/数据源授权/OAuth）待用户配置后联调 |
 | v1.7.20 | 2026-12-20 | **车辆分类筛选（后台维护 + C 端首页 tab）**：① 新增 `pp_car_category` 分类表 + `pp_car.category_id` 字段（单分类），幂等迁移脚本 `scripts/migrate_car_category.js`（含 pp_car 备份、seed 5 条初始分类：跑车/SUV/轿车/MPV/豪华轿车）。② 后台新增「车辆分类」菜单（`CarCategories.vue` CRUD，路由 `/car-categories`），车辆新建/编辑可选分类、列表可筛选并按分类展示，`saveSort` 整行提交带上 category_id 避免清空。③ C 端新增 `GET /getCarCategories`（仅上架分类，code:0）、`GET /getCarList` 新增可选 `categoryId`（不传=推荐全部）。④ 小程序首页加分类 tab 胶囊横向滚动，第一个「推荐」=全部，其余按分类拉第 1 页（`switchCategory` 重置分页）。实测：routes 冒烟通过、admin-web build 通过（CarCategories 独立 chunk）、小程序 `index.js` node --check 通过；分类表/字段迁移脚本已编写但**未执行**（本地 .env 直连生产库，待用户在服务器执行） | 涉及 C 端接口，`api-for-miniprogram.md` 已同步；小程序代码随本次一并改动 |
 | v1.7.19 | 2026-12-14 | **全项目文档对齐代码 + 清理冗余文档**（纯文档改动，不动业务代码/数据）：① `requirements.md` 修正过时正文——计价公式段改为指向 `pricing.service.js` 真源（原写小数 rentDay/整备费硬编码1元/保险公式全错）、回调核验 `total_price×100`→`pay_amount`、退款单号固定→`R+订单号+N`、退券→一律不退券、删除"支付状态字段尚未建立"backlog、后台表名 `adp_*`→`pp_*`、侧边栏/视图清单补支付管理与用户CRM、接口表补 `/getOrderPayRecords` 并去重 `/getOrderList`、`refund_fee=0` 会全额退的资金警示、对账列表接口 `GET /reconcile`。② `api-for-miniprogram.md` 版本头 v1.7.7→v1.7.18、联调清单 `needPhone`→`needRegister`。③ `ai-context.md` 退款单号/退券/PM2 清单（2→4 应用）对齐。④ 小程序 `requirements.md` 修支付口径 `total_price`→`pay_amount`（含 totalFee 单位分、全额扣费档 pay_status 保持1）、业务范围去深圳、员工端残留、页面数 7→9、补 3 个漏列接口。⑤ **文档瘦身**：`.codebuddy/rules/pangpai-car-docs/RULE.mdc` 三条硬约定（目录锚点勿手改/Change Log 写法/章节号查重）并入 `AGENTS.md` §6 后删除该文件；core RULE.mdc 与 requirements.md 的相关引用同步更新；清理 3 处已删除的 `prompt-for-miniprogram-agent.md` 悬空引用（Change Log 历史记录保留）。全仓 grep 复查过时关键词仅存于历史 Change Log 条目 | 7 份文档净减为 6 份；不改接口、不动代码 |

@@ -78,6 +78,11 @@
       </block>
     </view>
   </view>
+  <!-- v1.7.22：上拉加载状态提示 -->
+  <view class="car_load_more">
+    <text wx:if="{{carLoading}}">加载中…</text>
+    <text wx:elif="{{carNoMore && recCarList.length > 0}}">没有更多车辆了</text>
+  </view>
 </view>
 
 <!-- 车辆卡片模板：两列复用 -->

@@ -18,9 +18,13 @@ async function getCarList(req, res) {
     return res.status(400).send('参数错误');
   }
   const data = await car.getCarList(pageNum, categoryId);
+  // v1.7.22：model 返回 {list,total}；兼容旧 -1（pageNum=0）分支
+  if (!data || !Array.isArray(data.list)) {
+    return res.json({ code: 0, list: [], total: 0 });
+  }
   // v1.7.6：补上归一化后的 images / tags / config（列表也带，便于卡片展示标签）
-  const list = Array.isArray(data) ? data.map(carService.decorateCar) : data;
-  const result = { code: 0, list };
+  const list = data.list.map(carService.decorateCar);
+  const result = { code: 0, list, total: data.total };
   res.json(result);
 }
 
