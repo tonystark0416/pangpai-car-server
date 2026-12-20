@@ -52,12 +52,18 @@
 
 <!-- 首页推荐列表 -->
 <view class="car_list">
-  <!-- 车型分类 tab（v1.7.20）：第一个「推荐」=全部车辆，其余按分类筛选；横向滚动胶囊 -->
-  <scroll-view class="car_cat_tabs" scroll-x="{{true}}" show-scrollbar="{{false}}" enhanced="{{true}}">
-    <view class="car_cat_item {{currentCatIdx === index ? 'car_cat_item_active' : ''}}"
-      wx:for="{{categories}}" wx:key="id"
-      bindtap="switchCategory" data-idx="{{index}}" data-id="{{item.id}}">{{item.name}}</view>
-  </scroll-view>
+  <!-- 车型分类 tab（v1.7.20）：第一个「推荐」=全部车辆，其余按分类筛选；下划线指示线风格 -->
+  <!-- 外层 view 负责吸顶（sticky 不能加在横向 scroll-view 上，否则会相对横向容器定位而失效） -->
+  <view class="car_cat_sticky">
+    <scroll-view class="car_cat_tabs" scroll-x="{{true}}" show-scrollbar="{{false}}" enhanced="{{true}}">
+      <view class="car_cat_item {{currentCatIdx === index ? 'car_cat_item_active' : ''}}"
+        wx:for="{{categories}}" wx:key="id"
+        bindtap="switchCategory" data-idx="{{index}}" data-id="{{item.id}}">
+        <text class="car_cat_text">{{item.name}}</text>
+        <view class="car_cat_indicator"></view>
+      </view>
+    </scroll-view>
+  </view>
 
   <!-- 瀑布流：双列各自流式排列，卡片高度由图片与内容自然决定（不再等高） -->
   <view class="con_list">

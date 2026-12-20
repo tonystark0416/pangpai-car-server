@@ -112,6 +112,25 @@ const config = {
     baseUrl: env('IMAGE_BASE_URL'),
   },
   tokenDir: resolveDir(env('TOKEN_DIR'), 'src/data'),
+
+  /**
+   * 腾讯广告 OCPX 转化回传（v1.7.21）
+   * 走「方式二」：固定 API + URL Query 鉴权，access_token 由 oauth/token 定时刷新写入缓存文件
+   */
+  tencentAds: {
+    // 未配置 clientId 时整条链路静默跳过（不影响未投放时的正常业务）
+    enabled: Boolean(env('ADS_CLIENT_ID') && env('ADS_CLIENT_SECRET')),
+    clientId: env('ADS_CLIENT_ID'),
+    clientSecret: env('ADS_CLIENT_SECRET'),
+    accountId: env('ADS_ACCOUNT_ID'),
+    userActionSetId: env('ADS_USER_ACTION_SET_ID'),
+    // 回传 user_id 用：小程序 AppID（须与产生 openid 的 AppID 一致，且已在 DataNexus 授权）
+    wechatAppId: env('WX_APPID'),
+    // oauth/token 获取应用级 access_token（client_credentials 模式）
+    tokenUrl: env('ADS_TOKEN_URL', 'https://api.e.qq.com/oauth/token'),
+    reportUrl: env('ADS_REPORT_URL', 'https://api.e.qq.com/v3.0/user_actions/add'),
+    tokenFile: path.join(resolveDir(env('TOKEN_DIR'), 'src/data'), 'ads_access_token.json'),
+  },
 };
 
 module.exports = config;

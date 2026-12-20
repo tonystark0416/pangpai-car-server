@@ -4,6 +4,7 @@
 const config = require('../config');
 const weixin = require('../services/wechat/miniprogram');
 const user = require('../models/user.model');
+const adModel = require('../models/ad.model');
 
 /**
  * 获取openid服务
@@ -146,6 +147,32 @@ async function updateUserDriverInfo(req, res) {
   res.json(result);
 }
 
+/**
+ * 腾讯广告点击归因上报（v1.7.21）
+ *
+ * 小程序在 app.js 拿到 openid 后调用，把本次广告点击 ID 落库。
+ * 新老用户都覆盖：老用户走 tryLogin 也会上报；未注册用户先按 openid 存，注册后 uid 回填。
+ * openid 与 clickId 至少要有 openid（clickId 为空则本次不归因，应答成功即可）。
+ */
+async function reportAdClick(req, res) {
+  const { openid, clickId, uid } = { ...req.query, ...(req.body || {}) };
+  if (!openid) {
+    return res.json({ code: 201, msg: '缺少openid参数' });
+  }
+  if (!clickId) {
+    // 无广告点击（自然流量）：无需归因，静默成功
+    return res.json({ code: 200 });
+  }
+  try {
+    await adModel.saveAttribution({ openid, clickId, uid });
+    return res.json({ code: 200 });
+  } catch (e) {
+    console.error('[user] 广告归因落库失败:', e.message);
+    // 归因失败不影响主流程，仍应答成功
+    return res.json({ code: 200 });
+  }
+}
+
 module.exports = {
   getOpenid,
   openid_tryLogin,
@@ -153,4 +180,5 @@ module.exports = {
   bindPhone,
   getUserDriverInfo,
   updateUserDriverInfo,
+  reportAdClick,
 };

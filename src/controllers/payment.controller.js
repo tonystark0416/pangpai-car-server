@@ -8,6 +8,7 @@ const orderModel = require('../models/order.model');
 const refundService = require('../services/refund.service');
 const { calcCancelFee } = require('../services/cancel-fee.service');
 const payModel = require('../models/pay.model');
+const ads = require('../services/tencentAds.service');
 
 const wechatPay = new WechatPayV2(config.wxPay);
 
@@ -184,6 +185,21 @@ class PaymentController {
           await payModel.savePayRecord(payModel.buildPayRecordFromPay(order, result, 'callback'));
         } catch (e) {
           console.error('[pay-callback] 支付流水写入失败:', result.out_trade_no, e.message);
+        }
+
+        // 4.2 v1.7.21：腾讯广告 PURCHASE 转化回传（异步，不阻塞应答）
+        // 仅对「有广告归因 click_id」的订单回传；金额用实付 pay_amount（分）
+        // 必须在 affected===1（首次支付成功）时才回传，避免重复通知重复上报（日志表也有 outer_action_id 兜底）
+        if (affected === 1 && order.ad_click_id) {
+          ads.reportPurchase({
+            orderSn: result.out_trade_no,
+            clickId: order.ad_click_id,
+            openid: null, // 点击归因优先用 click_id，无需 openid
+            payAmount: order.pay_amount ?? order.total_price,
+            actionTime: Math.floor(Date.now() / 1000),
+          }).catch((e) => {
+            console.error('[pay-callback] 广告转化回传失败（不影响支付）:', result.out_trade_no, e.message);
+          });
         }
 
         // 5. 企微通知员工（新订单）

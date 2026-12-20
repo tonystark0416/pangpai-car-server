@@ -162,31 +162,54 @@
   margin-top: 16rpx;
 }
 
-/* 车型分类 tab（v1.7.20）：iOS 风格胶囊，单行横向滚动，样式对齐订单列表 tab */
+/* 车型分类 tab（v1.7.20 优化）：下划线指示线风格，干净利落、贴合首页精致 iOS 风 */
+/* 吸顶容器：sticky 加在外层普通 view，避免相对横向 scroll-view 定位失效；不透明背景防止滚动时卡片透出 */
+.car_cat_sticky {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--pp-bg);
+}
 .car_cat_tabs {
   white-space: nowrap;
-  padding: 20rpx 24rpx 8rpx;
+  padding: 4rpx 24rpx 16rpx;
 }
+/* 每个 tab 纵向排布：文字 + 底部指示条；用 inline-flex 让指示条宽度跟随文字 */
 .car_cat_item {
-  display: inline-block;
-  height: 60rpx;
-  line-height: 60rpx;
-  padding: 0 30rpx;
-  margin-right: 16rpx;
-  text-align: center;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 76rpx;
+  padding: 0 28rpx;
+  margin-right: 8rpx;
   vertical-align: middle;
-  font-size: 27rpx;
-  color: var(--pp-text-2);
-  background-color: var(--pp-bg);
-  border-radius: 88rpx;
 }
 .car_cat_item:last-child {
   margin-right: 0;
 }
-.car_cat_item_active {
-  background-color: var(--pp-blue);
-  color: #FFFFFF;
+.car_cat_text {
+  font-size: 28rpx;
+  color: var(--pp-text-2);
+  line-height: 1.2;
+  transition: color 0.2s;
+}
+/* 选中：文字加深加粗 */
+.car_cat_item_active .car_cat_text {
+  color: var(--pp-text);
   font-weight: 600;
+  font-size: 30rpx;
+}
+/* 指示条：默认透明占位（保持高度一致，切换不跳动），选中显示品牌蓝短横线 */
+.car_cat_indicator {
+  width: 40rpx;
+  height: 6rpx;
+  margin-top: 10rpx;
+  border-radius: 6rpx;
+  background-color: transparent;
+}
+.car_cat_item_active .car_cat_indicator {
+  background-color: var(--pp-blue);
 }
 
 /* 汽车列表：双列瀑布流（卡片不等高，高度随图片与内容自适应） */

@@ -26,6 +26,9 @@ router.get('/getUserDriverInfo', asyncHandler(userController.getUserDriverInfo))
 // 更新驾驶证信息
 router.get('/updateUserDriverInfo', asyncHandler(userController.updateUserDriverInfo));
 
+// 腾讯广告点击归因上报（v1.7.21）
+router.post('/reportAdClick', asyncHandler(userController.reportAdClick));
+
 // 微信 OCR 身份证识别
 router.get('/getIdCardInfo', asyncHandler(miniprogram.getIdCardInfo));
 

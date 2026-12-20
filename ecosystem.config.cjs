@@ -69,5 +69,21 @@ module.exports = {
       merge_logs: true,
       time: true,
     },
+    {
+      // 腾讯广告 OCPX（v1.7.21）：access_token 定时刷新 + 失败回传重试
+      // 未配置 ADS_CLIENT_ID 时 token 刷新静默跳过、重试无记录，不影响业务
+      name: 'pangpai-ads',
+      script: './src/tasks/refreshAdsToken.js',
+      cwd: __dirname,
+      autorestart: true,
+      max_memory_restart: '200M',
+      env: {
+        NODE_ENV: 'production',
+      },
+      out_file: './logs/ads-out.log',
+      error_file: './logs/ads-error.log',
+      merge_logs: true,
+      time: true,
+    },
   ],
 };

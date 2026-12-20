@@ -4,6 +4,7 @@
 const format = require('date-fns');
 const MySQL = require('../utils/mysql.js');
 const car = require('./car.model.js');
+const adModel = require('./ad.model.js');
 
 /**
  * 创建订单
@@ -18,8 +19,17 @@ async function createOrder(checkOutData, price, presetOrderSn) {
     const db = new MySQL();
     const order_sn = presetOrderSn || genOrderSn(); //获取订单号
     // v1.7.3：新增优惠券 4 列（批次号、券码、抵扣额、实付额）
-    const sqlCreateOrder = 'INSERT INTO pp_order (order_sn,uid,contact_phone,car_id,rent_day,rent_day_price,rent_total_price,clean_price,server_day_price,server_total_price,driver_price,driver_total_price,total_price,coupon_id,coupon_sn,discount_price,pay_amount,pickup_address,return_address,pickup_time,return_time) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    const sqlCreateOrder = 'INSERT INTO pp_order (order_sn,uid,contact_phone,car_id,rent_day,rent_day_price,rent_total_price,clean_price,server_day_price,server_total_price,driver_price,driver_total_price,total_price,coupon_id,coupon_sn,ad_click_id,discount_price,pay_amount,pickup_address,return_address,pickup_time,return_time) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
     const orderData = checkOutData.checkOutArray;
+
+    // v1.7.21：腾讯广告归因快照——下单时按 uid 取 click_id 固化到订单，
+    // 支付回调据此回传，避免依赖注册/归因时序。查不到（自然流量/未配置）则为 null，不影响下单。
+    let adClickId = null;
+    try {
+      adClickId = await adModel.getClickIdByUid(orderData.uid);
+    } catch (e) {
+      console.error('[order] 查询广告归因失败（不影响下单）:', e.message);
+    }
 
     // 车辆可用性校验：不存在 / 已下架（status=0）均拒绝下单
     const carInfo = await car.getCarInfo(orderData.data && orderData.data.id);
@@ -34,7 +44,7 @@ async function createOrder(checkOutData, price, presetOrderSn) {
         // 天数与各项金额一律取服务端重算结果；优惠券字段取计价服务产出，无券时为 0/null
         const payAmount = Number(price.pay_amount ?? price.total_price); // 兼容未传 pay_amount 的旧调用
         // v1.7.3：contact_phone 列为 NOT NULL，缺值时兜底为空串，避免整单创建失败
-        const res = await db.query(sqlCreateOrder, [order_sn, orderData.uid, orderData.contact_phone || '', orderData.data.id, price.rentDay, price.rent_day_price, price.rent_total_price, price.clean_price, price.server_day_price, price.server_total_price, price.driver_price, price.driver_total_price, price.total_price, price.coupon_id || null, price.coupon_sn || null, Number(price.discount_price || 0), payAmount, orderData.pickUpAddress || '', orderData.returnAddress || '', orderData.pickUpTime, orderData.returnTime]);
+        const res = await db.query(sqlCreateOrder, [order_sn, orderData.uid, orderData.contact_phone || '', orderData.data.id, price.rentDay, price.rent_day_price, price.rent_total_price, price.clean_price, price.server_day_price, price.server_total_price, price.driver_price, price.driver_total_price, price.total_price, price.coupon_id || null, price.coupon_sn || null, adClickId, Number(price.discount_price || 0), payAmount, orderData.pickUpAddress || '', orderData.returnAddress || '', orderData.pickUpTime, orderData.returnTime]);
 
         if (res.affectedRows > 0) {
             const sqlSelectOrder = 'select * from pp_order where id = ?';
