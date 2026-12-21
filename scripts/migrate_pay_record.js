@@ -135,7 +135,7 @@ async function main() {
           bank_type varchar(20) DEFAULT NULL COMMENT '付款银行，如 CFT / ICBC_DEBIT',
           fund_change varchar(4) DEFAULT NULL COMMENT '退款是否即时到账：Y 即时 / N 非即时（银行卡异步）',
           trade_time datetime DEFAULT NULL COMMENT '微信侧时间（支付完成时间 / 退款成功时间）',
-          source varchar(20) DEFAULT NULL COMMENT '来源：callback 回调 / check 查单兜底 / manual 后台同步 / refund 退款',
+          source varchar(20) DEFAULT NULL COMMENT '来源：callback 支付回调 / check 查单兜底 / manual 后台同步 / refund 退款 / backfill 历史回填 / reconcile 每日对账补录',
           raw json DEFAULT NULL COMMENT '微信原始返回（审计用）',
           create_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
           update_time datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',

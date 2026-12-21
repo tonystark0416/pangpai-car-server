@@ -168,6 +168,39 @@ page {
   font-size: 28rpx;
   padding: 16rpx 36rpx;
 }
+/* 身份信息收集授权（合规） */
+.agree_auth {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 20rpx 30rpx 0;
+}
+.agree_auth checkbox-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.agree_auth_text {
+  font-size: 24rpx;
+  color: var(--pp-text-2);
+  margin-left: 8rpx;
+}
+.agree_auth_links {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.agree_auth_link {
+  font-size: 24rpx;
+  color: var(--pp-blue);
+  margin-left: 6rpx;
+}
+.agree_auth_tip {
+  padding: 10rpx 30rpx 0;
+  font-size: 22rpx;
+  color: #e6a23c;
+}
 
 /* 联系电话 */
 .driver-phone {

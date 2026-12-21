@@ -38,6 +38,8 @@ Page({
       insurancePrice_l2: '',
       clean_price: '' //整备费（按车辆配置，一次性、不乘天数）
     },
+    //身份信息收集授权（合规）：上传身份证前须主动勾选同意协议
+    agree_auth: false,
     //身份证信息
     idcard_text: false,
     idcard_result: true,
@@ -157,6 +159,29 @@ Page({
     })
   },
 
+  //打开用户服务协议（复用 contract 页 web-view，仅允许本站域名）
+  goUserAgreement() {
+    const config = require('../../utils/config.js');
+    wx.navigateTo({
+      url: '/pages/contract/contract?url=' + encodeURIComponent(config.BASE_URL + '/agreement/user-agreement.html')
+    })
+  },
+
+  //打开隐私政策
+  goPrivacyPolicy() {
+    const config = require('../../utils/config.js');
+    wx.navigateTo({
+      url: '/pages/contract/contract?url=' + encodeURIComponent(config.BASE_URL + '/agreement/privacy-policy.html')
+    })
+  },
+
+  //身份信息收集授权勾选
+  agreeAuthChange(e) {
+    this.setData({
+      agree_auth: e.detail.value.indexOf('yes') >= 0
+    })
+  },
+
   //输入手机号后
   handleBlur(e) {
     console.log(e);
@@ -212,6 +237,16 @@ Page({
 
   //上传身份证
   uploadPic: function () {
+    //合规：收集身份证等敏感信息前，须先取得用户对协议与隐私政策的明确同意
+    if (!this.data.agree_auth) {
+      wx.showModal({
+        title: '请先阅读并同意协议',
+        content: '上传身份证前，请先阅读并勾选同意《用户服务协议》及《隐私政策》，我们据此核验您的身份信息。',
+        confirmText: '我知道了',
+        showCancel: false
+      })
+      return;
+    }
     let that = this;
     wx.chooseMedia({
       count: 1,

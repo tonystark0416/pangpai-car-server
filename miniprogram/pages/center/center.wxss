@@ -120,9 +120,6 @@ button.btn_kefu_item::after {
 .menu_icon.ic_kefu {
   background-color: var(--pp-green);
 }
-.menu_icon.ic_earn {
-  background-color: var(--pp-blue);
-}
 .menu_name {
   flex: 1;
   font-size: 30rpx;

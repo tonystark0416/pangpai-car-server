@@ -56,6 +56,18 @@
       </view>
       <view class="idcard_botton" bind:tap="uploadPic">上传身份证</view>
     </view>
+    <!-- 身份信息收集授权（合规）：上传身份证前须主动勾选同意用户服务协议与隐私政策 -->
+    <view class="agree_auth">
+      <checkbox-group bindchange="agreeAuthChange">
+        <checkbox value="yes" checked="{{agree_auth}}" />
+        <text class="agree_auth_text">我已阅读并同意</text>
+      </checkbox-group>
+      <view class="agree_auth_links">
+        <text class="agree_auth_link" bind:tap="goUserAgreement">《用户服务协议》</text>
+        <text class="agree_auth_link" bind:tap="goPrivacyPolicy">《隐私政策》</text>
+      </view>
+    </view>
+    <view class="agree_auth_tip" wx:if="{{!agree_auth}}">上传身份证前请先阅读并同意上述协议</view>
   </view>
   <!-- 订单联系人 -->
   <view class="driver-phone">

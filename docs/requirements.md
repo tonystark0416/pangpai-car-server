@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.23 ｜ 日期：2026-12-21 ｜ 状态：迭代中
+> 版本：v1.7.24 ｜ 日期：2026-12-21 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -781,6 +781,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.24 | 2026-12-21 | **微信审核合规整改配套（新增两份公开 H5 协议页）**：应小程序审核要求（结算页收集身份证等用户信息需补充《用户服务协议》及《隐私政策》并先取得授权），在 `public/agreement/` 新增 `user-agreement.html` 与 `privacy-policy.html` 两份移动端 H5（沿用 `membership.html` 样式，经 `app.js` 现有 `express.static(public)` 提供，访问 `/agreement/user-agreement.html`、`/agreement/privacy-policy.html`）。隐私政策写明收集信息清单、使用目的/方式/用途表、存储保护、第三方共享（身份证 OCR 明确为微信官方 `api.weixin.qq.com/cv/ocr/idcard`）、用户权利等；主体信息（公司全称/统一信用代码/客服电话/地址/ICP/生效日期）用 `{{占位符}}`，待用户提供后替换。小程序侧交互改动见小程序文档 v1.27（结算页上传身份证前须勾选同意协议）。实测：临时起服务 curl 两页均 200、端口已释放 | 纯静态页面 + 小程序前端，无后端接口变动；`api-for-miniprogram.md` 无需改 |
 | v1.7.23 | 2026-12-21 | **紧急修复下单失败（v1.7.21 引入的致命 bug）**：`src/models/order.model.js` 的 `createOrder` INSERT 语句，v1.7.21 加 `ad_click_id` 列时把占位符写成 23 个，但列与绑定值都只有 22 个——mysql2 执行时抛 `Expected 23 bindings, saw 22`，被 `catch` 吞掉后 `createOrder` 返回 `undefined`，控制器返回 `500 订单创建失败`，**小程序自 v1.7.21 部署后完全无法下单**。修复：改为 `insertColumns` 数组 + `map(()=>'?')` 动态生成占位符，列与占位符强绑定，杜绝再错位。实测：`node --check` 通过；mock 拦截 db.query 跑通 `createOrder` 全流程，捕获 INSERT 占位符 22 = 绑定值 22，`mysql2.format` 成功、返回订单对象 PASS；线上只读探测 `/createOrder` 存活、表结构含 `ad_click_id` 齐全。未做真实写库下单（本地 .env 直连生产库） | 纯后端修复，接口契约不变；部署后需重启 `pangpaicar` 生效 |
 | v1.7.22 | 2026-12-20 | **小程序首页车辆列表上拉加载**：原来首页只拉第 1 页（10 条），数据库 24 辆只显示 10 辆。① 后端 `GET /getCarList` 响应新增 `total`（`car.model.getCarList` 改为返回 `{list,total}`，count 与列表共用 where 含 categoryId；controller 适配并兼容旧 -1 分支）。② 小程序 `index.js` 加 `carPage/carLoading/carNoMore/carTotal` 分页状态，`getRecommendCarList(pageNum,categoryId,append)` 支持追加模式（基于合并后全量数组重新按奇偶拆瀑布流列），新增 `onReachBottom` 触底加载下一页；切分类 tab 重置到第 1 页并清末页标记；末页判断用 total 优先、返回<10 兜底；防重入 + 失败复位；onLoad 与登录回调去重拉取。③ wxml/wxss 加「加载中/没有更多车辆了」提示。实测：routes 冒烟、后端与小程序 `node --check` 全通过 | 涉及 C 端出参（新增 total），`api-for-miniprogram.md` 已同步；小程序 v1.25 |
 | v1.7.21 | 2026-12-20 | **腾讯广告 OCPX 转化回传（档位1最小闭环）**：① 新增 `scripts/migrate_ads.js` 幂等建 `pp_ad_attribution`(点击归因) + `pp_ad_conversion_log`(回传审计/去重/重试) 两表，`pp_order` 加 `ad_click_id` 快照列。② 新增 C 端 `POST /reportAdClick`（小程序拿 openid 后上报 gdt_vid/qz_gdt，新老用户都覆盖，自然流量静默成功）。③ 下单 `createOrder` 按 uid 查归因快照到订单；支付回调 `markOrderPaid` 成功（affected===1）后**异步**回传 `user_actions/add` 的 PURCHASE（金额用 `pay_amount`×100 分、channel=TENCENT、outer_action_id=订单号去重、失败留日志每分钟重试），不阻塞微信应答。④ 新增 `tencentAds.service.js`（方式二 Query 鉴权 access_token/timestamp/nonce、token 文件缓存）、`refreshAdsToken.js`（PM2 `pangpai-ads`，20h 刷 token + 1min 重试）、config/.env.example 加 `ADS_*` 5 项（未配置时 enabled=false 静默关闭）。实测：routes/service 加载 OK、全量 `node --check` 通过、未配置时 enabled=false。迁移脚本已编写**未执行**（本地 .env 直连生产库） | 涉及 C 端接口，`api-for-miniprogram.md` 已同步；小程序 `app.js` 一并改动；投放后台（开发者应用/数据源授权/OAuth）待用户配置后联调 |

@@ -14,8 +14,7 @@ Page({
     phone:'', //绑定手机号，为空则不展示该行
     menus:[
       { key:'coupon', name:'我的优惠券', icon:'券', iconClass:'ic_coupon' },
-      { key:'kefu', name:'联系客服', icon:'客', iconClass:'ic_kefu' },
-      { key:'earn', name:'闲置车赚钱', icon:'车', iconClass:'ic_earn' }
+      { key:'kefu', name:'联系客服', icon:'客', iconClass:'ic_kefu' }
     ]
   },
 
