@@ -19,7 +19,10 @@ async function createOrder(checkOutData, price, presetOrderSn) {
     const db = new MySQL();
     const order_sn = presetOrderSn || genOrderSn(); //获取订单号
     // v1.7.3：新增优惠券 4 列（批次号、券码、抵扣额、实付额）
-    const sqlCreateOrder = 'INSERT INTO pp_order (order_sn,uid,contact_phone,car_id,rent_day,rent_day_price,rent_total_price,clean_price,server_day_price,server_total_price,driver_price,driver_total_price,total_price,coupon_id,coupon_sn,ad_click_id,discount_price,pay_amount,pickup_address,return_address,pickup_time,return_time) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    // v1.7.23：22 列必须对应 22 个占位符。v1.7.21 加 ad_click_id 时误写成 23 个，
+    // mysql2 直接抛 "Expected 23 bindings, saw 22"，被 catch 吞掉后下单必失败——此处改为动态生成，杜绝再错位。
+    const insertColumns = ['order_sn', 'uid', 'contact_phone', 'car_id', 'rent_day', 'rent_day_price', 'rent_total_price', 'clean_price', 'server_day_price', 'server_total_price', 'driver_price', 'driver_total_price', 'total_price', 'coupon_id', 'coupon_sn', 'ad_click_id', 'discount_price', 'pay_amount', 'pickup_address', 'return_address', 'pickup_time', 'return_time'];
+    const sqlCreateOrder = `INSERT INTO pp_order (${insertColumns.join(',')}) values (${insertColumns.map(() => '?').join(',')})`;
     const orderData = checkOutData.checkOutArray;
 
     // v1.7.21：腾讯广告归因快照——下单时按 uid 取 click_id 固化到订单，

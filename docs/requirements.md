@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.22 ｜ 日期：2026-12-20 ｜ 状态：迭代中
+> 版本：v1.7.23 ｜ 日期：2026-12-21 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -310,7 +310,7 @@ uid 已就绪
 | `/getInsurancePrice` | GET | 保险报价（**v1.6.18：传 `carId` 时按该车辆配置返回**，缺省系统默认 L1 100 / L2 200 元/天） |
 | `/getCarFee` | GET | **v1.6.18 新增**：一次返回车辆的 `clean_price`（整备费，一次性）+ `insurancePrice_l1/l2`（保险日单价） |
 | `/getDriverPrice` | GET | 司机服务报价（当前硬编码 400 元/天） |
-| `/createOrder` | POST | 创建订单，body 为 `{checkOutArray: {...结算结果}}`，缺参返回 400（**v1.6.12：金额取服务端重算结果，不采信前端传价**；**v1.7.1：`contact_phone` 为结算页手填值，服务端不做账号手机号兜底**；**v1.7.3：`checkOutArray.coupon_sn` 携带券码时校验并核销，落库 `discount_price`/`pay_amount`；`contact_phone` **必填且必须为 11 位手机号，不合规则拒绝提交订单**） |
+| `/createOrder` | POST | 创建订单，body 为 `{checkOutArray: {...结算结果}}`，缺参返回 400（**v1.6.12：金额取服务端重算结果，不采信前端传价**；**v1.7.1：`contact_phone` 为结算页手填值，服务端不做账号手机号兜底**；**v1.7.3：`checkOutArray.coupon_sn` 携带券码时校验并核销，落库 `discount_price`/`pay_amount`；`contact_phone` **必填且必须为 11 位手机号，不合规则拒绝提交订单**）。**v1.7.23 修复：v1.7.21 给 `pp_order` 加 `ad_click_id` 列时，`order.model.createOrder` 的 INSERT 占位符误写成 23 个（实际 22 列/22 值），mysql2 抛 `Expected 23 bindings, saw 22`，被 catch 吞掉后下单必失败——现改为按列数组动态生成占位符，杜绝再错位** |
 | `/getOrderList` | GET | 分页查订单列表：`uid` + `pageNumber`；**v1.6.17 新增可选筛选** `pay_status` / `order_status`（支持逗号分隔多值、非法值忽略，不传等同旧行为），响应新增可选字段 `total`/`page`/`pageSize` |
 | `/getOrderDetail` | GET | 按 orderSn + uid 查订单详情（含车辆信息、格式化时间） |
 | `/getOrderPayRecords` | GET | **v1.7.18 新增**：按 orderSn + uid 查退款记录（按 uid 校验归属），返回 `refunds[]`（每笔金额/状态/来源/时间，最新在前）与 `refunded_total`（累计成功退款）。详见接口文档 §4.9 |
@@ -781,6 +781,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.23 | 2026-12-21 | **紧急修复下单失败（v1.7.21 引入的致命 bug）**：`src/models/order.model.js` 的 `createOrder` INSERT 语句，v1.7.21 加 `ad_click_id` 列时把占位符写成 23 个，但列与绑定值都只有 22 个——mysql2 执行时抛 `Expected 23 bindings, saw 22`，被 `catch` 吞掉后 `createOrder` 返回 `undefined`，控制器返回 `500 订单创建失败`，**小程序自 v1.7.21 部署后完全无法下单**。修复：改为 `insertColumns` 数组 + `map(()=>'?')` 动态生成占位符，列与占位符强绑定，杜绝再错位。实测：`node --check` 通过；mock 拦截 db.query 跑通 `createOrder` 全流程，捕获 INSERT 占位符 22 = 绑定值 22，`mysql2.format` 成功、返回订单对象 PASS；线上只读探测 `/createOrder` 存活、表结构含 `ad_click_id` 齐全。未做真实写库下单（本地 .env 直连生产库） | 纯后端修复，接口契约不变；部署后需重启 `pangpaicar` 生效 |
 | v1.7.22 | 2026-12-20 | **小程序首页车辆列表上拉加载**：原来首页只拉第 1 页（10 条），数据库 24 辆只显示 10 辆。① 后端 `GET /getCarList` 响应新增 `total`（`car.model.getCarList` 改为返回 `{list,total}`，count 与列表共用 where 含 categoryId；controller 适配并兼容旧 -1 分支）。② 小程序 `index.js` 加 `carPage/carLoading/carNoMore/carTotal` 分页状态，`getRecommendCarList(pageNum,categoryId,append)` 支持追加模式（基于合并后全量数组重新按奇偶拆瀑布流列），新增 `onReachBottom` 触底加载下一页；切分类 tab 重置到第 1 页并清末页标记；末页判断用 total 优先、返回<10 兜底；防重入 + 失败复位；onLoad 与登录回调去重拉取。③ wxml/wxss 加「加载中/没有更多车辆了」提示。实测：routes 冒烟、后端与小程序 `node --check` 全通过 | 涉及 C 端出参（新增 total），`api-for-miniprogram.md` 已同步；小程序 v1.25 |
 | v1.7.21 | 2026-12-20 | **腾讯广告 OCPX 转化回传（档位1最小闭环）**：① 新增 `scripts/migrate_ads.js` 幂等建 `pp_ad_attribution`(点击归因) + `pp_ad_conversion_log`(回传审计/去重/重试) 两表，`pp_order` 加 `ad_click_id` 快照列。② 新增 C 端 `POST /reportAdClick`（小程序拿 openid 后上报 gdt_vid/qz_gdt，新老用户都覆盖，自然流量静默成功）。③ 下单 `createOrder` 按 uid 查归因快照到订单；支付回调 `markOrderPaid` 成功（affected===1）后**异步**回传 `user_actions/add` 的 PURCHASE（金额用 `pay_amount`×100 分、channel=TENCENT、outer_action_id=订单号去重、失败留日志每分钟重试），不阻塞微信应答。④ 新增 `tencentAds.service.js`（方式二 Query 鉴权 access_token/timestamp/nonce、token 文件缓存）、`refreshAdsToken.js`（PM2 `pangpai-ads`，20h 刷 token + 1min 重试）、config/.env.example 加 `ADS_*` 5 项（未配置时 enabled=false 静默关闭）。实测：routes/service 加载 OK、全量 `node --check` 通过、未配置时 enabled=false。迁移脚本已编写**未执行**（本地 .env 直连生产库） | 涉及 C 端接口，`api-for-miniprogram.md` 已同步；小程序 `app.js` 一并改动；投放后台（开发者应用/数据源授权/OAuth）待用户配置后联调 |
 | v1.7.20 | 2026-12-20 | **车辆分类筛选（后台维护 + C 端首页 tab）**：① 新增 `pp_car_category` 分类表 + `pp_car.category_id` 字段（单分类），幂等迁移脚本 `scripts/migrate_car_category.js`（含 pp_car 备份、seed 5 条初始分类：跑车/SUV/轿车/MPV/豪华轿车）。② 后台新增「车辆分类」菜单（`CarCategories.vue` CRUD，路由 `/car-categories`），车辆新建/编辑可选分类、列表可筛选并按分类展示，`saveSort` 整行提交带上 category_id 避免清空。③ C 端新增 `GET /getCarCategories`（仅上架分类，code:0）、`GET /getCarList` 新增可选 `categoryId`（不传=推荐全部）。④ 小程序首页加分类 tab 胶囊横向滚动，第一个「推荐」=全部，其余按分类拉第 1 页（`switchCategory` 重置分页）。实测：routes 冒烟通过、admin-web build 通过（CarCategories 独立 chunk）、小程序 `index.js` node --check 通过；分类表/字段迁移脚本已编写但**未执行**（本地 .env 直连生产库，待用户在服务器执行） | 涉及 C 端接口，`api-for-miniprogram.md` 已同步；小程序代码随本次一并改动 |
