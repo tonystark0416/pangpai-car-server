@@ -5,6 +5,7 @@ const format = require('date-fns');
 const MySQL = require('../utils/mysql.js');
 const car = require('./car.model.js');
 const adModel = require('./ad.model.js');
+const { formatDateTime } = require('../utils/time.js');
 
 /**
  * 创建订单
@@ -104,6 +105,20 @@ function parseStatusFilter(value, allowed) {
  * @param {object} [filters] 可选筛选 { pay_status, order_status }，支持逗号分隔多值，非法值忽略
  * @returns {{list: Array, total: number}} | -1（页码为 0）
  */
+/**
+ * 订单列表：把 DATETIME 列统一格式化为东八区字符串（v1.7.25）
+ * 只处理 mysql2 返回 Date 的 DATETIME 字段，毫秒时间戳 pickup_time/return_time 不动。
+ */
+function decorateOrderTime(row) {
+    const r = Object.assign({}, row);
+    for (const key of ['create_time', 'update_time', 'pay_time', 'cancel_time']) {
+        if (r[key] !== undefined && r[key] !== null && r[key] !== '') {
+            r[key] = formatDateTime(r[key]);
+        }
+    }
+    return r;
+}
+
 async function getOrderList(uid, pageNumber, filters = {}) {
     //校验页码，不能为0
     if (pageNumber == 0) {
@@ -138,7 +153,11 @@ async function getOrderList(uid, pageNumber, filters = {}) {
             `select COUNT(*) AS total from pp_order ${whereSql}`,
             params
         );
-        return { list: res, total: Number(countRow.total) };
+        // v1.7.25：DATETIME 列经 mysql2 序列化成 ISO UTC 串（如 2026-12-21T15:44:03.000Z），
+        // 直接吐给小程序会显示成「乱码」且差 8 小时。后端统一格式化为东八区 yyyy-MM-dd HH:mm:ss，
+        // 前端只管展示。pickup_time/return_time 是毫秒时间戳字符串，前端已用 formatOrderTime 处理，保持原样。
+        const list = (res || []).map((row) => decorateOrderTime(row));
+        return { list, total: Number(countRow.total) };
     } catch (error) {
         console.error(error);
     } finally {

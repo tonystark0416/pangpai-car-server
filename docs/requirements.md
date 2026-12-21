@@ -1,6 +1,6 @@
 # 庞派汽车（pangpai-car）需求文档
 
-> 版本：v1.7.24 ｜ 日期：2026-12-21 ｜ 状态：迭代中
+> 版本：v1.7.25 ｜ 日期：2026-12-21 ｜ 状态：迭代中
 >
 > **每次迭代必须同步更新本文档正文与 Change Log，否则视为迭代未完成。**
 
@@ -781,6 +781,7 @@ npm run task:paycheck        # 常驻（本地调试用，线上交给 PM2）
 
 | 版本 | 日期 | 变更内容 | 备注 |
 |---|---|---|---|
+| v1.7.25 | 2026-12-21 | **修复小程序订单列表「预定于」时间乱码**：`GET /getOrderList` 原样返回 `pp_order` 行，`create_time` 等 DATETIME 经 mysql2 序列化成 ISO UTC 串（如 `2026-12-21T15:44:03.000Z`），小程序 wxml 直接渲染 `{{items.create_time}}` 显示成乱码且差 8 小时（已知坑 #4）。修复：`order.model.js` 新增 `decorateOrderTime`，用 `utils/time.js` 的 `formatDateTime` 把 `create_time`/`update_time`/`pay_time`/`cancel_time` 统一格式化为东八区 `yyyy-MM-dd HH:mm:ss`（空值返回空串）；`pickup_time`/`return_time` 是毫秒时间戳、前端已用 `formatOrderTime` 处理，保持原样不改。实测：格式化结果 `2026-12-21 23:44:03`（UTC+8 正确）；`getOrderList` 真实只读查询返回无 ISO UTC 串残留（PASS）；`node --check` 通过 | C 端出参时间格式变化（ISO 串→格式化串），`api-for-miniprogram.md` 已同步；前端无需改（wxml 直接展示即可） |
 | v1.7.24 | 2026-12-21 | **微信审核合规整改配套（新增两份公开 H5 协议页）**：应小程序审核要求（结算页收集身份证等用户信息需补充《用户服务协议》及《隐私政策》并先取得授权），在 `public/agreement/` 新增 `user-agreement.html` 与 `privacy-policy.html` 两份移动端 H5（沿用 `membership.html` 样式，经 `app.js` 现有 `express.static(public)` 提供，访问 `/agreement/user-agreement.html`、`/agreement/privacy-policy.html`）。隐私政策写明收集信息清单、使用目的/方式/用途表、存储保护、第三方共享（身份证 OCR 明确为微信官方 `api.weixin.qq.com/cv/ocr/idcard`）、用户权利等；主体信息（公司全称/统一信用代码/客服电话/地址/ICP/生效日期）用 `{{占位符}}`，待用户提供后替换。小程序侧交互改动见小程序文档 v1.27（结算页上传身份证前须勾选同意协议）。实测：临时起服务 curl 两页均 200、端口已释放 | 纯静态页面 + 小程序前端，无后端接口变动；`api-for-miniprogram.md` 无需改 |
 | v1.7.23 | 2026-12-21 | **紧急修复下单失败（v1.7.21 引入的致命 bug）**：`src/models/order.model.js` 的 `createOrder` INSERT 语句，v1.7.21 加 `ad_click_id` 列时把占位符写成 23 个，但列与绑定值都只有 22 个——mysql2 执行时抛 `Expected 23 bindings, saw 22`，被 `catch` 吞掉后 `createOrder` 返回 `undefined`，控制器返回 `500 订单创建失败`，**小程序自 v1.7.21 部署后完全无法下单**。修复：改为 `insertColumns` 数组 + `map(()=>'?')` 动态生成占位符，列与占位符强绑定，杜绝再错位。实测：`node --check` 通过；mock 拦截 db.query 跑通 `createOrder` 全流程，捕获 INSERT 占位符 22 = 绑定值 22，`mysql2.format` 成功、返回订单对象 PASS；线上只读探测 `/createOrder` 存活、表结构含 `ad_click_id` 齐全。未做真实写库下单（本地 .env 直连生产库） | 纯后端修复，接口契约不变；部署后需重启 `pangpaicar` 生效 |
 | v1.7.22 | 2026-12-20 | **小程序首页车辆列表上拉加载**：原来首页只拉第 1 页（10 条），数据库 24 辆只显示 10 辆。① 后端 `GET /getCarList` 响应新增 `total`（`car.model.getCarList` 改为返回 `{list,total}`，count 与列表共用 where 含 categoryId；controller 适配并兼容旧 -1 分支）。② 小程序 `index.js` 加 `carPage/carLoading/carNoMore/carTotal` 分页状态，`getRecommendCarList(pageNum,categoryId,append)` 支持追加模式（基于合并后全量数组重新按奇偶拆瀑布流列），新增 `onReachBottom` 触底加载下一页；切分类 tab 重置到第 1 页并清末页标记；末页判断用 total 优先、返回<10 兜底；防重入 + 失败复位；onLoad 与登录回调去重拉取。③ wxml/wxss 加「加载中/没有更多车辆了」提示。实测：routes 冒烟、后端与小程序 `node --check` 全通过 | 涉及 C 端出参（新增 total），`api-for-miniprogram.md` 已同步；小程序 v1.25 |

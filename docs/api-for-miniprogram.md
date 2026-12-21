@@ -7,7 +7,7 @@
 > - 文档维护约定：**任何涉及小程序端接口的改动，都必须同步更新本文件后再交付前端**（版本记录见文末 Change Log）
 > - **交付约定：改动涉及本文件所列接口时，必须向项目负责人明确报告「入参/出参是否有变动」，若前端需因此改代码（新增返回字段、新增错误码、字段类型/单位变化等）必须单独提醒其更新小程序**
 >
-> 适用版本：后端 **v1.7.22** ｜ 更新日期：2026-12-20
+> 适用版本：后端 **v1.7.25** ｜ 更新日期：2026-12-21
 
 ---
 
@@ -358,7 +358,7 @@ async onGetPhone(e) {
 | 方法 / 路径 | `GET /getOrderList` |
 | 参数 | `uid`（必填）、`pageNumber`（页码，从 1 开始，不能为 0）；**v1.6.17 新增可选**：`pay_status`、`order_status` |
 | **v1.6.17 筛选说明** | `pay_status`：`0`未支付 / `1`已支付 / `2`已退款；`order_status`：`0`待取车 / `1`已取车 / `2`已还车 / `3`已完成 / `4`已取消。**支持逗号分隔多值**（如 `order_status=0,1`），在 **SQL 层全局筛选**（不是当前页过滤）。**不传 = 返回全部，与旧版行为完全一致**；传非法值（如 `99`）会被忽略，等同于不传 |
-| 成功 | `{code:200, result:[ {订单对象}, ... ], total: 总数, page: 当前页, pageSize: 10}`（`total`/`page`/`pageSize` 为 **v1.6.17 新增的可选字段**，`result` 仍是订单数组，老版本只取 `result` 不受影响） |
+| 成功 | `{code:200, result:[ {订单对象}, ... ], total: 总数, page: 当前页, pageSize: 10}`（`total`/`page`/`pageSize` 为 **v1.6.17 新增的可选字段**，`result` 仍是订单数组，老版本只取 `result` 不受影响）。**v1.7.25：`create_time`/`update_time`/`pay_time`/`cancel_time` 后端已格式化为东八区 `yyyy-MM-dd HH:mm:ss`（空值为 `''`），前端直接展示即可，不用再格式化；`pickup_time`/`return_time` 仍为毫秒时间戳字符串，沿用 `formatOrderTime` 处理** |
 | 空数据 | `{code:201, msg:'无订单数据'}`（筛选无命中、页码为 0 时同样返回此值） |
 | Tab 传参建议 | 待支付 `pay_status=0`；进行中 `pay_status=1&order_status=0,1`；已完成 `order_status=2,3`；已取消/退款 `order_status=4` |
 
@@ -565,6 +565,7 @@ async onGetPhone(e) {
 
 | 版本 | 日期 | 涉及接口 | 变更内容 | 前端是否需改 |
 |---|---|---|---|---|
+| v1.7.25 | 2026-12-21 | `GET /getOrderList` | 订单对象的 `create_time`/`update_time`/`pay_time`/`cancel_time` 由 ISO UTC 串（如 `2026-12-21T15:44:03.000Z`）改为后端格式化后的东八区 `yyyy-MM-dd HH:mm:ss`（空值为 `''`）。修复订单列表「预定于」时间显示成乱码且差 8 小时的问题。`pickup_time`/`return_time` 不变（仍为毫秒时间戳） | **否（本次修复前端无需改）**：wxml 里 `{{items.create_time}}` 现在直接就是可读时间，若之前有前端自己转 ISO 的逻辑可移除。前端保持"后端给什么就显示什么"即可 |
 | v1.7.22 | 2026-12-20 | `GET /getCarList` | 响应**新增 `total` 字段**（当前筛选条件下车辆总数），用于上拉加载判断末页；`list` 结构不变。`pageNum`/`categoryId` 入参不变 | **需要**：首页实现上拉加载——触底 `onReachBottom` 拉下一页并追加，`已加载条数 >= total` 时停止；切分类 tab 重置到第 1 页。已同步实现（`miniprogram/pages/index`） |
 | v1.7.21 | 2026-12-20 | `POST /reportAdClick`（新增） | 新增广告点击归因上报：小程序 `app.js` 拿到 openid 后调用，入参 `openid`（必填）+ `clickId`（选填，来自启动参数 `gdt_vid`/`qz_gdt`）+ `uid`（选填）；无 `clickId`（自然流量）不调用或调用均静默成功。付费转化回传（PURCHASE）由后端在支付回调自动完成，**前端无需在下单/支付接口传任何新字段** | **需要**：`app.js` 读取启动参数 `gdt_vid`/`qz_gdt` 存 storage，拿到 openid 后调一次 `/reportAdClick`。已同步实现 |
 | v1.7.20 | 2026-12-20 | `GET /getCarCategories`（新增）、`GET /getCarList` | 新增车辆分类列表接口 `GET /getCarCategories`（无入参，返回 `{code:0, list:[{id,name,sort}]}`，仅上架分类）；`GET /getCarList` 新增**选填** `categoryId`（不传=推荐/全部，传=按分类筛选），车辆对象新增 `category_id` 字段。初始分类：跑车/SUV/轿车/MPV/豪华轿车 | **需要**：首页车辆列表上方加分类 tab——第 1 个「推荐」不传 `categoryId`（全部），其余按 `/getCarCategories` 渲染并传对应 `categoryId`；切 tab 时页码重置为 1。已同步实现（`miniprogram/pages/index`） |

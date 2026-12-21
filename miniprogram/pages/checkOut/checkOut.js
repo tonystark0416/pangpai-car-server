@@ -152,10 +152,12 @@ Page({
     console.log(checkOutData)
   },
 
-  //跳转合同
+  //跳转合同：原默认 /car/contract/contract.html 在 public 下不存在会 404，
+  //临时改为指向用户服务协议（与协议入口同一 web-view 页，仅允许本站域名）
   goContract() {
+    const config = require('../../utils/config.js');
     wx.navigateTo({
-      url: '/pages/contract/contract'
+      url: '/pages/contract/contract?url=' + encodeURIComponent(config.BASE_URL + '/agreement/user-agreement.html')
     })
   },
 
